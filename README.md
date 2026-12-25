@@ -1,8 +1,8 @@
 # JIM — Java Terminal Text Editor
 
-[![Java](https://shields.io)](https://openjdk.org)
-[![Maven](https://shields.io)](https://apache.org)
-[![License: MIT](https://shields.io)](LICENSE)
+[![Java](https://img.shields.io/badge/Java-21%2B-orange)](https://openjdk.org/)
+[![Maven](https://img.shields.io/badge/Maven-3.8%2B-red)](https://maven.apache.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **JIM** (*Java IMproved*) is a lightweight, modal terminal-based text editor (TUI) built from scratch in Java, inspired by **Vim**. 
 
@@ -43,7 +43,7 @@ com.aospro.jim
 Clone the repository and run the editor directly via Maven:
 
 ```bash
-git clone https://github.com
+git clone https://github.com/AOSpro/jim.git
 cd jim
 mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main"
 ```
@@ -79,5 +79,4 @@ mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main"
 
 - **Original Concept & Architecture:** **aospro**
 - **License:** This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details. Any derivative work or redistribution must retain attribution to the original author.
-- **Acknowledgments:** Terminal rendering is powered by [Lanterna](https://github.com) (LGPL-3.0).
- text editor
+- **Acknowledgments:** Terminal rendering is powered by [Lanterna](https://github.com/mabe02/lanterna) (LGPL-3.0).
