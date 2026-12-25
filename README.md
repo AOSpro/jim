@@ -1,2 +1,83 @@
-# jim
-A powerful text editor
+# JIM — Java Terminal Text Editor
+
+[![Java](https://shields.io)](https://openjdk.org)
+[![Maven](https://shields.io)](https://apache.org)
+[![License: MIT](https://shields.io)](LICENSE)
+
+**JIM** (*Java IMproved*) is a lightweight, modal terminal-based text editor (TUI) built from scratch in Java, inspired by **Vim**. 
+
+Designed and architected by **aospro**, this project demonstrates low-level terminal control, modal state-machine design, and efficient text-buffer data structures without relying on heavy GUI frameworks.
+
+---
+
+## ✨ Key Features
+
+- **Modal Editing Workflow:** Seamless switching between `NORMAL`, `INSERT`, and `COMMAND` modes.
+- **Zero-Flicker Terminal UI:** Powered by Lanterna for direct raw-mode keystroke handling, line numbering, and dynamic status bars.
+- **Clean Architecture:** Strict separation of concerns isolating the core text buffer and state machine from the terminal rendering layer.
+- **Cross-Platform:** Runs natively across Linux, macOS, and Windows terminals.
+
+---
+
+## 🏗️ Project Architecture
+
+```text
+com.aospro.jim
+├── Main.java                 # Application entry point & CLI argument parsing
+├── core/                     # Editor engine, modal state machine & cursor bounds
+├── buffer/                   # High-performance text storage & Undo/Redo management
+├── input/                    # Keystroke dispatcher & Vim-like command parser
+├── ui/                       # Terminal renderer, viewport scrolling & status bar
+└── io/                       # UTF-8 file I/O operations
+```
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+- **Java Development Kit (JDK) 21** or higher
+- **Apache Maven 3.8+**
+
+### Build & Run
+Clone the repository and run the editor directly via Maven:
+
+```bash
+git clone https://github.com
+cd jim
+mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main"
+```
+
+---
+
+## ⌨️ Keybindings
+
+| Mode | Key / Command | Action |
+| :--- | :--- | :--- |
+| **Normal** | `h`, `j`, `k`, `l` | Move cursor left, down, up, right |
+| **Normal** | `i` | Enter `INSERT` mode |
+| **Normal** | `:` | Enter `COMMAND` mode |
+| **Insert** | `Esc` | Return to `NORMAL` mode |
+| **Command** | `:w` + `Enter` | Save file *(In Progress)* |
+| **Command** | `:q` + `Enter` | Quit editor |
+
+---
+
+## 🗺️ Roadmap
+
+- [x] Raw terminal initialization & modal state loop (`NORMAL`, `INSERT`, `COMMAND`)
+- [x] Basic navigation (`h, j, k, l`) and dynamic status bar
+- [ ] File loading and saving (`:w`, `:wq`, CLI file arguments)
+- [ ] High-performance `PieceTable` text buffer implementation
+- [ ] Multi-step Undo/Redo command history
+- [ ] Composite Vim motions (e.g., `d2w`, `ci"`)
+- [ ] Syntax highlighting engine
+
+---
+
+## 👨‍💻 Author & License
+
+- **Original Concept & Architecture:** **aospro**
+- **License:** This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details. Any derivative work or redistribution must retain attribution to the original author.
+- **Acknowledgments:** Terminal rendering is powered by [Lanterna](https://github.com) (LGPL-3.0).
+ text editor
