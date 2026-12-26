@@ -1,4 +1,11 @@
-# JIM — Java Terminal Text Editor
+<div align="center">
+  <img src="logo.svg" alt="JIM - Java Terminal Text Editor Logo" width="220" />
+  <h1>JIM</h1>
+  <p><strong>Java Terminal Text Editor</strong></p>
+  <p>A lightweight and fast terminal-based text editor built in Java.</p>
+</div>
+
+---
 
 [![Java](https://img.shields.io/badge/Java-21%2B-orange)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.8%2B-red)](https://maven.apache.org/)
