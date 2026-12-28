@@ -7,11 +7,11 @@
 
 ---
 
-[![Java](https://img.shields.io/badge/Java-21%2B-orange)](https://openjdk.org/)
+[![Java](https://img.shields.io/badge/Java-25%2B-orange)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.8%2B-red)](https://maven.apache.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**JIM** (*Java IMproved*) is a lightweight, modal terminal-based text editor (TUI) built from scratch in Java, inspired by **Vim**. 
+**JIM** (*Java IMproved*) is a lightweight, modal terminal-based text editor (TUI) built from scratch in Java, inspired by **Vim**.
 
 Designed and architected by **aospro**, this project demonstrates low-level terminal control, modal state-machine design, and efficient text-buffer data structures without relying on heavy GUI frameworks.
 
@@ -43,7 +43,7 @@ com.aospro.jim
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Java Development Kit (JDK) 21** or higher
+- **Java Development Kit (JDK) 25** or higher
 - **Apache Maven 3.8+**
 
 ### Build & Run
@@ -53,6 +53,21 @@ Clone the repository and run the editor directly via Maven:
 git clone https://github.com/AOSpro/jim.git
 cd jim
 mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main"
+```
+
+### Build Standalone JAR
+Package JIM into a single self-contained executable JAR (target/jim.jar):
+
+```bash
+mvn clean package
+java -jar target/jim.jar
+```
+
+(Optional) Add a shell alias to launch jim from any directory on Linux/macOS:
+
+```bash
+echo 'alias jim="java -jar /absolute/path/to/jim/target/jim.jar"' >> ~/.bashrc
+source ~/.bashrc
 ```
 
 ---

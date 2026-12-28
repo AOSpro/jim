@@ -1,0 +1,120 @@
+package com.aospro.jim.ui;
+
+import com.aospro.jim.core.Editor;
+import com.aospro.jim.core.EditorMode;
+import com.googlecode.lanterna.TerminalPosition;
+import com.googlecode.lanterna.TerminalSize;
+import com.googlecode.lanterna.TextColor;
+import com.googlecode.lanterna.graphics.TextGraphics;
+import com.googlecode.lanterna.screen.Screen;
+
+import java.io.IOException;
+
+public final class EditorRenderer {
+    private int firstVisibleRow;
+    private int firstVisibleColumn;
+
+    public void draw(Screen screen, Editor editor) throws IOException {
+        screen.doResizeIfNecessary();
+        TerminalSize size = screen.getTerminalSize();
+        int width = size.getColumns();
+        int height = size.getRows();
+        int bodyHeight = Math.max(0, height - 1);
+        int lineNumberWidth = lineNumberWidth(editor.getBuffer().getLineCount());
+        int gutterWidth = Math.min(width, lineNumberWidth);
+
+        keepCursorVisible(editor, bodyHeight, Math.max(1, width - gutterWidth));
+        screen.clear();
+        TextGraphics graphics = screen.newTextGraphics();
+
+        for (int screenRow = 0; screenRow < bodyHeight; screenRow++) {
+            int bufferRow = firstVisibleRow + screenRow;
+            if (bufferRow >= editor.getBuffer().getLineCount()) {
+                graphics.putString(0, screenRow, "~");
+                continue;
+            }
+
+            String lineNumber = String.format("%" + (lineNumberWidth - 1) + "d ",
+                    bufferRow + 1);
+            graphics.putString(0, screenRow, fit(lineNumber, gutterWidth));
+
+            String line = editor.getBuffer().getLine(bufferRow);
+            int start = Math.min(firstVisibleColumn, line.length());
+            int end = Math.min(line.length(), start + Math.max(0, width - gutterWidth));
+            if (start < end) {
+                graphics.putString(gutterWidth, screenRow, line.substring(start, end));
+            }
+        }
+
+        drawStatusBar(graphics, editor, width, height - 1);
+        positionCursor(screen, editor, width, height, bodyHeight, gutterWidth);
+        screen.refresh();
+    }
+
+    private void drawStatusBar(TextGraphics graphics, Editor editor, int width, int row) {
+        if (row < 0 || width == 0) {
+            return;
+        }
+        graphics.setBackgroundColor(TextColor.ANSI.BLUE);
+        graphics.setForegroundColor(TextColor.ANSI.WHITE);
+        graphics.fillRectangle(new TerminalPosition(0, row), new TerminalSize(width, 1), ' ');
+
+        String status = editor.getMode().name() + " | No Name | "
+                + (editor.getCursorRow() + 1) + ":" + (editor.getCursorColumn() + 1);
+        if (!editor.getStatusMessage().isEmpty()) {
+            status += " | " + editor.getStatusMessage();
+        }
+        if (editor.getMode() == EditorMode.COMMAND) {
+            status = editor.getCommandLine();
+        }
+        graphics.putString(0, row, fit(status, width));
+    }
+
+    private void positionCursor(Screen screen, Editor editor, int width, int height,
+                                int bodyHeight, int lineNumberWidth) {
+        if (width == 0 || height == 0) {
+            return;
+        }
+
+        int column;
+        int row;
+        if (editor.getMode() == EditorMode.COMMAND) {
+            column = Math.min(editor.getCommandLine().length(), width - 1);
+            row = height - 1;
+        } else {
+            column = lineNumberWidth + editor.getCursorColumn() - firstVisibleColumn;
+            row = editor.getCursorRow() - firstVisibleRow;
+            if (bodyHeight == 0) {
+                row = height - 1;
+            }
+            column = Math.max(0, Math.min(column, width - 1));
+            row = Math.max(0, Math.min(row, height - 1));
+        }
+        screen.setCursorPosition(new TerminalPosition(column, row));
+    }
+
+    private void keepCursorVisible(Editor editor, int bodyHeight, int textWidth) {
+        if (bodyHeight > 0) {
+            if (editor.getCursorRow() < firstVisibleRow) {
+                firstVisibleRow = editor.getCursorRow();
+            } else if (editor.getCursorRow() >= firstVisibleRow + bodyHeight) {
+                firstVisibleRow = editor.getCursorRow() - bodyHeight + 1;
+            }
+        }
+
+        int cursorColumn = editor.getCursorColumn();
+        if (cursorColumn < firstVisibleColumn) {
+            firstVisibleColumn = cursorColumn;
+        } else if (cursorColumn >= firstVisibleColumn + textWidth) {
+            firstVisibleColumn = cursorColumn - textWidth + 1;
+        }
+    }
+
+    private static int lineNumberWidth(int lineCount) {
+        return Math.max(4, Integer.toString(lineCount).length() + 1);
+    }
+
+    private static String fit(String text, int width) {
+        return text.length() <= width ? text : text.substring(0, width);
+    }
+}

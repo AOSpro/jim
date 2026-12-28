@@ -1,0 +1,65 @@
+
+# Compiled class files and archives
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.zip
+*.tar.gz
+*.rar
+
+# Maven build output and logs
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Eclipse
+.classpath
+.project
+.settings/
+.metadata/
+bin/
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# NetBeans
+nbproject/private/
+build/
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+# Vim / Neovim swap & backup files (useful while testing Jim!)
+*.swp
+*.swo
+*~
+.*.sw[a-p]
+
+# Linux / OS temp files
+.directory
+.Trash-*
+Thumbs.db
+.DS_Store
+
+# Java crash & debug logs
+hs_err_pid*
+replay_pid*
+
