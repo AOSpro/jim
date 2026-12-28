@@ -52,7 +52,13 @@ Clone the repository and run the editor directly via Maven:
 ```bash
 git clone https://github.com/AOSpro/jim.git
 cd jim
-mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main"
+mvn compile exec:java -Dexec.mainClass="com.aospro.jim.Main" -Dexec.args="README.md"
+```
+
+Pass one optional path to edit an existing file or create a new file:
+
+```bash
+java -jar target/jim.jar README.md
 ```
 
 ### Build Standalone JAR
@@ -80,8 +86,12 @@ source ~/.bashrc
 | **Normal** | `i` | Enter `INSERT` mode |
 | **Normal** | `:` | Enter `COMMAND` mode |
 | **Insert** | `Esc` | Return to `NORMAL` mode |
-| **Command** | `:w` + `Enter` | Save file *(In Progress)* |
-| **Command** | `:q` + `Enter` | Quit editor |
+| **Command** | `:w` + `Enter` | Save current file |
+| **Command** | `:w <path>` + `Enter` | Save to a path |
+| **Command** | `:wq` + `Enter` | Save and quit |
+| **Command** | `:q` + `Enter` | Quit if there are no unsaved changes |
+| **Command** | `:q!` + `Enter` | Quit without saving |
+| **Command** | `:help` + `Enter` | Show help; press any key to return |
 
 ---
 
@@ -89,7 +99,7 @@ source ~/.bashrc
 
 - [x] Raw terminal initialization & modal state loop (`NORMAL`, `INSERT`, `COMMAND`)
 - [x] Basic navigation (`h, j, k, l`) and dynamic status bar
-- [ ] File loading and saving (`:w`, `:wq`, CLI file arguments)
+- [x] File loading and saving (`:w`, `:wq`, CLI file arguments)
 - [ ] High-performance `PieceTable` text buffer implementation
 - [ ] Multi-step Undo/Redo command history
 - [ ] Composite Vim motions (e.g., `d2w`, `ci"`)

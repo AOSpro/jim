@@ -35,6 +35,19 @@ class TextBufferTest {
     }
 
     @Test
+    void preservesLineEndingAndTrailingNewlineWhenLoadingText() {
+        TextBuffer buffer = new TextBuffer();
+        String text = "café\r\nsecond line\r\n";
+
+        buffer.setText(text);
+
+        assertEquals(3, buffer.getLineCount());
+        assertEquals("café", buffer.getLine(0));
+        assertEquals("", buffer.getLine(2));
+        assertEquals(text, buffer.getText());
+    }
+
+    @Test
     void rejectsInvalidPositionsAndNewlineCharacters() {
         TextBuffer buffer = new TextBuffer();
 

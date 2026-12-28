@@ -9,8 +9,27 @@ import com.googlecode.lanterna.graphics.TextGraphics;
 import com.googlecode.lanterna.screen.Screen;
 
 import java.io.IOException;
+import java.util.List;
 
 public final class EditorRenderer {
+    private static final List<String> HELP_LINES = List.of(
+            "JIM - Help",
+            "",
+            "Modes",
+            "  NORMAL: h/j/k/l or arrows to move; i to insert; : to enter a command",
+            "  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL",
+            "  COMMAND: type a command and press Enter; Esc cancels",
+            "",
+            "Commands",
+            "  :w [path]  Save the current file, or save to path",
+            "  :wq [path] Save and quit",
+            "  :q         Quit when there are no unsaved changes",
+            "  :q!        Quit without saving",
+            "  :help      Show this help page",
+            "",
+            "Press any key to return to the editor"
+    );
+
     private int firstVisibleRow;
     private int firstVisibleColumn;
 
@@ -27,22 +46,26 @@ public final class EditorRenderer {
         screen.clear();
         TextGraphics graphics = screen.newTextGraphics();
 
-        for (int screenRow = 0; screenRow < bodyHeight; screenRow++) {
-            int bufferRow = firstVisibleRow + screenRow;
-            if (bufferRow >= editor.getBuffer().getLineCount()) {
-                graphics.putString(0, screenRow, "~");
-                continue;
-            }
+        if (editor.isHelpVisible()) {
+            drawHelp(graphics, width, bodyHeight);
+        } else {
+            for (int screenRow = 0; screenRow < bodyHeight; screenRow++) {
+                int bufferRow = firstVisibleRow + screenRow;
+                if (bufferRow >= editor.getBuffer().getLineCount()) {
+                    graphics.putString(0, screenRow, "~");
+                    continue;
+                }
 
-            String lineNumber = String.format("%" + (lineNumberWidth - 1) + "d ",
-                    bufferRow + 1);
-            graphics.putString(0, screenRow, fit(lineNumber, gutterWidth));
+                String lineNumber = String.format("%" + (lineNumberWidth - 1) + "d ",
+                        bufferRow + 1);
+                graphics.putString(0, screenRow, fit(lineNumber, gutterWidth));
 
-            String line = editor.getBuffer().getLine(bufferRow);
-            int start = Math.min(firstVisibleColumn, line.length());
-            int end = Math.min(line.length(), start + Math.max(0, width - gutterWidth));
-            if (start < end) {
-                graphics.putString(gutterWidth, screenRow, line.substring(start, end));
+                String line = editor.getBuffer().getLine(bufferRow);
+                int start = Math.min(firstVisibleColumn, line.length());
+                int end = Math.min(line.length(), start + Math.max(0, width - gutterWidth));
+                if (start < end) {
+                    graphics.putString(gutterWidth, screenRow, line.substring(start, end));
+                }
             }
         }
 
@@ -59,15 +82,24 @@ public final class EditorRenderer {
         graphics.setForegroundColor(TextColor.ANSI.WHITE);
         graphics.fillRectangle(new TerminalPosition(0, row), new TerminalSize(width, 1), ' ');
 
-        String status = editor.getMode().name() + " | No Name | "
+        String status = editor.getMode().name() + " | " + editor.getFileName()
+                + (editor.isModified() ? " [+]" : "") + " | "
                 + (editor.getCursorRow() + 1) + ":" + (editor.getCursorColumn() + 1);
         if (!editor.getStatusMessage().isEmpty()) {
             status += " | " + editor.getStatusMessage();
         }
-        if (editor.getMode() == EditorMode.COMMAND) {
+        if (editor.isHelpVisible()) {
+            status = "HELP | Press any key to return";
+        } else if (editor.getMode() == EditorMode.COMMAND) {
             status = editor.getCommandLine();
         }
         graphics.putString(0, row, fit(status, width));
+    }
+
+    private static void drawHelp(TextGraphics graphics, int width, int bodyHeight) {
+        for (int row = 0; row < Math.min(bodyHeight, HELP_LINES.size()); row++) {
+            graphics.putString(0, row, fit(HELP_LINES.get(row), width));
+        }
     }
 
     private void positionCursor(Screen screen, Editor editor, int width, int height,
@@ -78,7 +110,10 @@ public final class EditorRenderer {
 
         int column;
         int row;
-        if (editor.getMode() == EditorMode.COMMAND) {
+        if (editor.isHelpVisible()) {
+            column = 0;
+            row = height - 1;
+        } else if (editor.getMode() == EditorMode.COMMAND) {
             column = Math.min(editor.getCommandLine().length(), width - 1);
             row = height - 1;
         } else {

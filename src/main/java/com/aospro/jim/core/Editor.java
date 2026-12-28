@@ -1,19 +1,27 @@
 package com.aospro.jim.core;
 
 import com.aospro.jim.buffer.TextBuffer;
+import com.aospro.jim.io.FileIO;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.input.KeyType;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.Objects;
 
 public final class Editor {
     private final TextBuffer buffer = new TextBuffer();
     private final StringBuilder command = new StringBuilder();
+    private Path filePath;
+    private long savedRevision = buffer.getRevision();
     private EditorMode mode = EditorMode.NORMAL;
     private String statusMessage = "";
     private int cursorRow;
     private int cursorColumn;
     private boolean shouldQuit;
+    private boolean helpVisible;
 
     public TextBuffer getBuffer() {
         return buffer;
@@ -39,14 +47,52 @@ public final class Editor {
         return statusMessage;
     }
 
+    public String getFileName() {
+        return filePath == null ? "No Name" : filePath.getFileName().toString();
+    }
+
+    public boolean isModified() {
+        return savedRevision != buffer.getRevision();
+    }
+
     public boolean shouldQuit() {
         return shouldQuit;
+    }
+
+    public boolean isHelpVisible() {
+        return helpVisible;
+    }
+
+    public void openFile(Path path) throws IOException {
+        Path normalizedPath = Objects.requireNonNull(path, "path").toAbsolutePath().normalize();
+        boolean exists = Files.exists(normalizedPath);
+        if (!exists && !Files.notExists(normalizedPath)) {
+            throw new IOException("Cannot determine whether the path exists: " + normalizedPath);
+        }
+        if (exists && !Files.isRegularFile(normalizedPath)) {
+            throw new IOException("Not a regular file: " + normalizedPath);
+        }
+
+        String text = exists ? FileIO.readUtf8(normalizedPath) : "";
+        buffer.setText(text);
+        filePath = normalizedPath;
+        savedRevision = buffer.getRevision();
+        cursorRow = 0;
+        cursorColumn = 0;
+        statusMessage = exists
+                ? "Opened " + getFileName()
+                : "New file: " + getFileName();
     }
 
     public void handleKey(KeyStroke key) {
         Objects.requireNonNull(key, "key");
         if (key.getKeyType() == KeyType.EOF) {
             shouldQuit = true;
+            return;
+        }
+        if (helpVisible) {
+            helpVisible = false;
+            statusMessage = "";
             return;
         }
 
@@ -153,10 +199,68 @@ public final class Editor {
         command.setLength(0);
         enterMode(EditorMode.NORMAL);
 
-        switch (enteredCommand) {
-            case "q", "q!" -> shouldQuit = true;
-            case "w", "wq" -> statusMessage = "File saving is not implemented yet";
+        int argumentStart = enteredCommand.indexOf(' ');
+        String name = argumentStart < 0
+                ? enteredCommand
+                : enteredCommand.substring(0, argumentStart);
+        String argument = argumentStart < 0
+                ? ""
+                : enteredCommand.substring(argumentStart + 1).trim();
+
+        switch (name) {
+            case "q" -> quitIfUnmodified(argument);
+            case "q!" -> shouldQuit = true;
+            case "w" -> save(argument, false);
+            case "wq" -> save(argument, true);
+            case "help" -> showHelp(argument);
             default -> statusMessage = "Unknown command: :" + enteredCommand;
+        }
+    }
+
+    private void showHelp(String argument) {
+        if (argument.isEmpty()) {
+            helpVisible = true;
+        } else {
+            statusMessage = "Usage: :help";
+        }
+    }
+
+    private void quitIfUnmodified(String argument) {
+        if (!argument.isEmpty()) {
+            statusMessage = "Unknown command: :q " + argument;
+        } else if (isModified()) {
+            statusMessage = "Unsaved changes (use :w or :q! to quit)";
+        } else {
+            shouldQuit = true;
+        }
+    }
+
+    private void save(String argument, boolean quitAfterSave) {
+        Path target = filePath;
+        if (!argument.isEmpty()) {
+            try {
+                target = Path.of(argument);
+            } catch (InvalidPathException e) {
+                statusMessage = "Invalid file path: " + e.getInput();
+                return;
+            }
+        }
+        if (target == null) {
+            statusMessage = "No file name; start with a file path or use :w <path>";
+            return;
+        }
+
+        try {
+            Path normalizedTarget = target.toAbsolutePath().normalize();
+            FileIO.writeUtf8(normalizedTarget, buffer.getText());
+            filePath = normalizedTarget;
+            savedRevision = buffer.getRevision();
+            statusMessage = "Wrote " + getFileName();
+            if (quitAfterSave) {
+                shouldQuit = true;
+            }
+        } catch (IOException e) {
+            statusMessage = "Write failed: " + e.getMessage();
         }
     }
 
