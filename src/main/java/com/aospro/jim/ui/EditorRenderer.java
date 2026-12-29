@@ -16,15 +16,19 @@ public final class EditorRenderer {
             "JIM - Help",
             "",
             "Modes",
-            "  NORMAL: h/j/k/l or arrows to move; i to insert; : to enter a command",
+            "  NORMAL: h/j/k/l or arrows; w/b/e; 0/$; gg/G; i to insert; : command",
             "  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL",
             "  COMMAND: type a command and press Enter; Esc cancels",
+            "  NORMAL: x deletes a character; dd/dw/de/d$/d0 delete; u undo; Ctrl+r redo",
+            "  NORMAL: :search <text>, then n/N for next/previous match",
             "",
             "Commands",
             "  :w [path]  Save the current file, or save to path",
             "  :wq [path] Save and quit",
             "  :q         Quit when there are no unsaved changes",
             "  :q!        Quit without saving",
+            "  :s/old/new/[g]  Replace on the current line",
+            "  :%s/old/new/[g] Replace throughout the buffer",
             "  :help      Show this help page",
             "",
             "Press any key to return to the editor"
@@ -49,8 +53,16 @@ public final class EditorRenderer {
         if (editor.isHelpVisible()) {
             drawHelp(graphics, width, bodyHeight);
         } else {
+            boolean inBlockComment = false;
+            if (editor.isJavaFile()) {
+                for (int row = 0; row < firstVisibleRow; row++) {
+                    inBlockComment = SyntaxHighlighter.endsInBlockComment(
+                            editor.getBuffer().getLine(row), inBlockComment);
+                }
+            }
             for (int screenRow = 0; screenRow < bodyHeight; screenRow++) {
                 int bufferRow = firstVisibleRow + screenRow;
+                graphics.setForegroundColor(TextColor.ANSI.WHITE);
                 if (bufferRow >= editor.getBuffer().getLineCount()) {
                     graphics.putString(0, screenRow, "~");
                     continue;
@@ -64,7 +76,18 @@ public final class EditorRenderer {
                 int start = Math.min(firstVisibleColumn, line.length());
                 int end = Math.min(line.length(), start + Math.max(0, width - gutterWidth));
                 if (start < end) {
-                    graphics.putString(gutterWidth, screenRow, line.substring(start, end));
+                    String visibleLine = line.substring(start, end);
+                    if (editor.isJavaFile()) {
+                        boolean visibleBlockComment = SyntaxHighlighter.endsInBlockComment(
+                                line.substring(0, start), inBlockComment);
+                        SyntaxHighlighter.drawJavaLine(graphics, gutterWidth, screenRow,
+                                visibleLine, visibleBlockComment);
+                    } else {
+                        graphics.putString(gutterWidth, screenRow, visibleLine);
+                    }
+                }
+                if (editor.isJavaFile()) {
+                    inBlockComment = SyntaxHighlighter.endsInBlockComment(line, inBlockComment);
                 }
             }
         }

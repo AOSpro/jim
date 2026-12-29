@@ -1,6 +1,7 @@
 package com.aospro.jim;
 
 import com.aospro.jim.core.Editor;
+import com.aospro.jim.core.KeyBindings;
 import com.aospro.jim.ui.EditorRenderer;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.screen.TerminalScreen;
@@ -21,7 +22,8 @@ public final class Main {
             return;
         }
 
-        Editor editor = new Editor();
+        Path configPath = Path.of(System.getProperty("user.home"), ".jimrc");
+        Editor editor = new Editor(KeyBindings.load(configPath));
         if (args.length == 1) {
             try {
                 editor.openFile(Path.of(args[0]));

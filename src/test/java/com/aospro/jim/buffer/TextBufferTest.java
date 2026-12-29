@@ -48,6 +48,18 @@ class TextBufferTest {
     }
 
     @Test
+    void growsAndMovesTheGapWhilePreservingLineEnding() {
+        TextBuffer buffer = new TextBuffer();
+        String text = "x".repeat(200) + "\r\nend";
+        buffer.setText(text);
+
+        buffer.insert(0, 100, 'y');
+        buffer.deleteRange(0, 50, 0, 151);
+
+        assertEquals("x".repeat(100) + "\r\nend", buffer.getText());
+    }
+
+    @Test
     void rejectsInvalidPositionsAndNewlineCharacters() {
         TextBuffer buffer = new TextBuffer();
 

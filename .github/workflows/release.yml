@@ -1,0 +1,195 @@
+name: Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  # 1. Cross-platform Shaded JAR
+  build-jar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Build JAR
+        run: mvn clean package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jim-jar
+          path: target/jim.jar
+
+  # 2. Windows Standalone EXE Installer (via jpackage + WiX)
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Install WiX Toolset (required for .exe installer)
+        run: choco install wixtoolset -y
+      - name: Build JAR
+        run: mvn clean package
+      - name: Build Windows EXE Installer
+        shell: pwsh
+        run: |
+          $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.11\bin;C:\Program Files (x86)\WiX Toolset v3.14\bin"
+          $VER = "${{ github.ref_name }}".TrimStart('v') -replace '-.*',''
+          if (-not $VER) { $VER = "1.0.0" }
+          jpackage `
+            --type exe `
+            --input target `
+            --main-jar jim.jar `
+            --main-class com.aospro.jim.Main `
+            --name jim `
+            --app-version $VER `
+            --win-console `
+            --win-dir-chooser `
+            --win-per-user-install `
+            --dest target/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jim-windows
+          path: target/dist/*.exe
+
+  # 3. Linux AppImage & .deb Package
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Install Packaging Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot binutils libfuse2 wget
+      - name: Build JAR
+        run: mvn clean package
+      - name: Build Linux .deb and AppImage
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          VER="${VER%%-*}"
+          VER="${VER:-1.0.0}"
+
+          # Build .deb package
+          jpackage \
+            --type deb \
+            --input target \
+            --main-jar jim.jar \
+            --main-class com.aospro.jim.Main \
+            --name jim \
+            --app-version "$VER" \
+            --dest target/dist
+
+          # Build self-contained app-image directory for AppImage
+          jpackage \
+            --type app-image \
+            --input target \
+            --main-jar jim.jar \
+            --main-class com.aospro.jim.Main \
+            --name jim \
+            --dest target/appdir
+
+          # Prepare AppDir structure
+          mkdir -p AppDir/usr
+          cp -r target/appdir/jim/* AppDir/usr/
+
+          cat << 'EOF' > AppDir/AppRun
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          exec "${HERE}/usr/bin/jim" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+          cat << 'EOF' > AppDir/jim.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=JIM
+          Comment=Java Improved Terminal Text Editor
+          Exec=jim
+          Icon=jim
+          Terminal=true
+          Categories=Utility;TextEditor;
+          EOF
+
+          # Use repo logo.svg if present, else fallback 1x1 PNG
+          if [ -f logo.svg ]; then
+            cp logo.svg AppDir/jim.svg
+          else
+            echo "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" | base64 -d > AppDir/jim.png
+          fi
+
+          # Download appimagetool and package JIM-x86_64.AppImage
+          curl -fL \
+            -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/latest/download/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "target/dist/JIM-${GITHUB_REF_NAME}-x86_64.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jim-linux
+          path: |
+            target/dist/*.deb
+            target/dist/*.AppImage
+
+  # 4. macOS Disk Image (.dmg)
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Build JAR
+        run: mvn clean package
+      - name: Build macOS DMG
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          VER="${VER%%-*}"
+          VER="${VER:-1.0.0}"
+          jpackage \
+            --type dmg \
+            --input target \
+            --main-jar jim.jar \
+            --main-class com.aospro.jim.Main \
+            --name JIM \
+            --app-version "$VER" \
+            --dest target/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jim-macos
+          path: target/dist/*.dmg
+
+  # 5. Publish All Binaries to GitHub Release
+  publish-release:
+    needs: [build-jar, build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*
+
+# Whenever you finish a new version and want to publish a release, simply tag the commit and push the tag, ex:
+# git tag v0.2.0
+# git push origin v0.2.0

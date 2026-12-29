@@ -1,27 +1,31 @@
 package com.aospro.jim.buffer;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public final class TextBuffer {
-    private final List<StringBuilder> lines = new ArrayList<>();
+    private final GapBuffer text = new GapBuffer();
     private String lineEnding = "\n";
     private long revision;
 
-    public TextBuffer() {
-        lines.add(new StringBuilder());
-    }
-
     public int getLineCount() {
-        return lines.size();
+        int lines = 1;
+        for (int index = 0; index < text.length(); index++) {
+            if (text.charAt(index) == '\n') {
+                lines++;
+            }
+        }
+        return lines;
     }
 
     public String getLine(int row) {
-        return lineAt(row).toString();
+        int start = lineStart(row);
+        int end = start;
+        while (end < text.length() && text.charAt(end) != '\n') {
+            end++;
+        }
+        return text.substring(start, end);
     }
 
     public int getLineLength(int row) {
-        return lineAt(row).length();
+        return getLine(row).length();
     }
 
     public long getRevision() {
@@ -29,27 +33,27 @@ public final class TextBuffer {
     }
 
     public String getText() {
-        StringBuilder text = new StringBuilder();
-        for (int row = 0; row < lines.size(); row++) {
-            if (row > 0) {
-                text.append(lineEnding);
-            }
-            text.append(lines.get(row));
-        }
-        return text.toString();
+        return text.substring(0, text.length()).replace("\n", lineEnding);
     }
 
-    public void setText(String text) {
-        if (text == null) {
+    public String getLogicalText() {
+        return text.substring(0, text.length());
+    }
+
+    public void setText(String value) {
+        if (value == null) {
             throw new NullPointerException("text");
         }
 
-        lineEnding = detectLineEnding(text);
-        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        lines.clear();
-        for (String line : normalized.split("\n", -1)) {
-            lines.add(new StringBuilder(line));
+        lineEnding = detectLineEnding(value);
+        setLogicalText(value.replace("\r\n", "\n").replace('\r', '\n'));
+    }
+
+    public void setLogicalText(String value) {
+        if (value == null) {
+            throw new NullPointerException("text");
         }
+        text.setText(value);
         revision++;
     }
 
@@ -57,56 +61,102 @@ public final class TextBuffer {
         if (character == '\n' || character == '\r') {
             throw new IllegalArgumentException("Use insertNewline to add a line break");
         }
-        StringBuilder line = lineAt(row);
-        checkColumn(column, line.length());
-        line.insert(column, character);
+        text.insert(offsetAt(row, column), character);
         revision++;
     }
 
     public void insertNewline(int row, int column) {
-        StringBuilder line = lineAt(row);
-        checkColumn(column, line.length());
-        StringBuilder remainder = new StringBuilder(line.substring(column));
-        line.delete(column, line.length());
-        lines.add(row + 1, remainder);
+        text.insert(offsetAt(row, column), '\n');
         revision++;
     }
 
     public void deleteBefore(int row, int column) {
-        StringBuilder line = lineAt(row);
-        if (column < 1 || column > line.length()) {
+        int lineLength = getLineLength(row);
+        if (column < 1 || column > lineLength) {
             throw new IndexOutOfBoundsException("Column must point after a character");
         }
-        line.deleteCharAt(column - 1);
+        int offset = offsetAt(row, column);
+        text.delete(offset - 1, offset);
         revision++;
     }
 
     public void joinWithPrevious(int row) {
-        if (row < 1 || row >= lines.size()) {
+        if (row < 1 || row >= getLineCount()) {
             throw new IndexOutOfBoundsException("Row must have a previous line");
         }
-        lines.get(row - 1).append(lines.remove(row));
+        int start = lineStart(row) - 1;
+        text.delete(start, start + 1);
         revision++;
     }
 
-    private StringBuilder lineAt(int row) {
-        if (row < 0 || row >= lines.size()) {
-            throw new IndexOutOfBoundsException("Row is outside the text buffer");
-        }
-        return lines.get(row);
+    public void deleteRange(int startRow, int startColumn, int endRow, int endColumn) {
+        int start = offsetAt(startRow, startColumn);
+        int end = offsetAt(endRow, endColumn);
+        deleteRangeByOffset(start, end);
     }
 
-    private static void checkColumn(int column, int lineLength) {
+    public void deleteRangeByOffset(int start, int end) {
+        if (start < 0 || end < start || end > text.length()) {
+            throw new IndexOutOfBoundsException("Range is outside the text buffer");
+        }
+        if (start != end) {
+            text.delete(start, end);
+            revision++;
+        }
+    }
+
+    public char charAt(int offset) {
+        return text.charAt(offset);
+    }
+
+    public int offsetAt(int row, int column) {
+        int start = lineStart(row);
+        int lineLength = getLineLength(row);
         if (column < 0 || column > lineLength) {
             throw new IndexOutOfBoundsException("Column is outside the line");
         }
+        return start + column;
     }
 
-    private static String detectLineEnding(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char character = text.charAt(i);
+    public Position positionAt(int offset) {
+        if (offset < 0 || offset > text.length()) {
+            throw new IndexOutOfBoundsException("Index is outside the text buffer");
+        }
+        int row = 0;
+        int lineStart = 0;
+        for (int index = 0; index < offset; index++) {
+            if (text.charAt(index) == '\n') {
+                row++;
+                lineStart = index + 1;
+            }
+        }
+        return new Position(row, offset - lineStart);
+    }
+
+    private int lineStart(int row) {
+        if (row < 0) {
+            throw new IndexOutOfBoundsException("Row is outside the text buffer");
+        }
+        int currentRow = 0;
+        for (int index = 0; index < text.length(); index++) {
+            if (currentRow == row) {
+                return index;
+            }
+            if (text.charAt(index) == '\n') {
+                currentRow++;
+            }
+        }
+        if (currentRow == row) {
+            return text.length();
+        }
+        throw new IndexOutOfBoundsException("Row is outside the text buffer");
+    }
+
+    private static String detectLineEnding(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
             if (character == '\r') {
-                return i + 1 < text.length() && text.charAt(i + 1) == '\n'
+                return index + 1 < value.length() && value.charAt(index + 1) == '\n'
                         ? "\r\n"
                         : "\r";
             }
@@ -115,5 +165,8 @@ public final class TextBuffer {
             }
         }
         return "\n";
+    }
+
+    public record Position(int row, int column) {
     }
 }
