@@ -230,6 +230,8 @@ git push origin v0.1.0
 
 Prerelease tags such as `v0.2.0-beta.1` are also accepted. The native installers use the numeric portion of the tag as their package version.
 
+Every release also includes `SHA256SUMS`, which lists SHA-256 hashes for verifying downloaded binaries.
+
 ## Contributing
 
 Contributions are welcome. Before submitting a change:

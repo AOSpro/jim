@@ -9,9 +9,35 @@ permissions:
   contents: write
 
 jobs:
+  validate-tag:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Validate semantic version tag
+        id: version
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?)$ ]]; then
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            if [[ "$TAG" == *-* ]]; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::error::Release tags must follow vMAJOR.MINOR.PATCH, optionally followed by a prerelease suffix (for example v0.2.0-beta.1)."
+            exit 1
+          fi
+
   # 1. Cross-platform Shaded JAR
   build-jar:
+    needs: validate-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -28,7 +54,9 @@ jobs:
 
   # 2. Windows Standalone EXE Installer (via jpackage + WiX)
   build-windows:
+    needs: validate-tag
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -44,8 +72,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.11\bin;C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          $VER = "${{ github.ref_name }}".TrimStart('v') -replace '-.*',''
-          if (-not $VER) { $VER = "1.0.0" }
+          $VER = "${{ needs.validate-tag.outputs.version }}"
           jpackage `
             --type exe `
             --input target `
@@ -64,7 +91,9 @@ jobs:
 
   # 3. Linux AppImage & .deb Package
   build-linux:
+    needs: validate-tag
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -80,9 +109,7 @@ jobs:
         run: mvn clean package
       - name: Build Linux .deb and AppImage
         run: |
-          VER="${GITHUB_REF_NAME#v}"
-          VER="${VER%%-*}"
-          VER="${VER:-1.0.0}"
+          VER="${{ needs.validate-tag.outputs.version }}"
 
           # Build .deb package
           jpackage \
@@ -147,7 +174,9 @@ jobs:
 
   # 4. macOS Disk Image (.dmg)
   build-macos:
+    needs: validate-tag
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -159,9 +188,7 @@ jobs:
         run: mvn clean package
       - name: Build macOS DMG
         run: |
-          VER="${GITHUB_REF_NAME#v}"
-          VER="${VER%%-*}"
-          VER="${VER:-1.0.0}"
+          VER="${{ needs.validate-tag.outputs.version }}"
           jpackage \
             --type dmg \
             --input target \
@@ -177,18 +204,29 @@ jobs:
 
   # 5. Publish All Binaries to GitHub Release
   publish-release:
-    needs: [build-jar, build-windows, build-linux, build-macos]
+    needs: [validate-tag, build-jar, build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: JIM ${{ github.ref_name }}
+          prerelease: ${{ needs.validate-tag.outputs.prerelease }}
+          fail_on_unmatched_files: true
+          make_latest: ${{ !contains(github.ref_name, '-') }}
           generate_release_notes: true
-          files: artifacts/*
+          files: |
+            artifacts/*
 
 # Whenever you finish a new version and want to publish a release, simply tag the commit and push the tag, ex:
 # git tag v0.2.0
