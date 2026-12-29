@@ -218,6 +218,7 @@ Tagged commits create a GitHub release containing:
 - `jim.jar` - the cross-platform executable JAR
 - `JIM-*-x86_64.AppImage` - Linux AppImage
 - `jim_*.deb` - Debian/Ubuntu package
+- `jim-*.rpm` - RPM-based Linux package
 - `jim-*.exe` - Windows installer
 - `JIM-*.dmg` - macOS disk image
 
