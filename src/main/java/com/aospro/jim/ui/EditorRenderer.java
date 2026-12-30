@@ -16,10 +16,11 @@ public final class EditorRenderer {
             "JIM - Help",
             "",
             "Modes",
-            "  NORMAL: h/j/k/l or arrows; w/b/e; 0/$; gg/G; i to insert; : command",
+            "  NORMAL: arrows move; i to insert; : command",
             "  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL",
-            "  COMMAND: type a command and press Enter; Esc cancels",
-            "  NORMAL: x deletes a character; dd/dw/de/d$/d0 delete; u undo; Ctrl+r redo",
+            "  COMMAND: type a command and press Enter; Up/Down history; Esc cancels",
+            "  NORMAL: d/c/p wait for a target (l=line, b=before cursor, digits=line number)",
+            "  NORMAL: u undo; r redo; h/j/k/l, word motion, Ctrl+r, and Enter are unbound",
             "  NORMAL: :search <text>, then n/N for next/previous match",
             "",
             "Commands",
@@ -108,6 +109,9 @@ public final class EditorRenderer {
         String status = editor.getMode().name() + " | " + editor.getFileName()
                 + (editor.isModified() ? " [+]" : "") + " | "
                 + (editor.getCursorRow() + 1) + ":" + (editor.getCursorColumn() + 1);
+        if (editor.getPendingAction() != null) {
+            status += " | PENDING: " + editor.getPendingAction();
+        }
         if (!editor.getStatusMessage().isEmpty()) {
             status += " | " + editor.getStatusMessage();
         }

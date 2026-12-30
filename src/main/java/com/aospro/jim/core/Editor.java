@@ -1,7 +1,10 @@
 package com.aospro.jim.core;
 
 import com.aospro.jim.buffer.TextBuffer;
+import com.aospro.jim.io.ClipboardRegisters;
+import com.aospro.jim.io.CommandHistory;
 import com.aospro.jim.io.FileIO;
+import com.aospro.jim.io.JimConfig;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.input.KeyType;
 
@@ -12,6 +15,8 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
+import java.util.Properties;
+import java.util.Optional;
 
 public final class Editor {
     private static final int MAX_UNDO_STEPS = 1_000;
@@ -20,11 +25,17 @@ public final class Editor {
     private final StringBuilder command = new StringBuilder();
     private final Deque<Snapshot> undoHistory = new ArrayDeque<>();
     private final Deque<Snapshot> redoHistory = new ArrayDeque<>();
-    private final KeyBindings keyBindings;
+    private final ActionTargetParser actionTargetParser = new ActionTargetParser();
+    private final int commandTimeoutMillis;
+    private final ClipboardRegisters clipboard;
+    private final CommandHistory history;
+    private final JimConfig config;
+    private Properties filetypeSettings = new Properties();
     private Path filePath;
     private String savedText = "";
     private String lastSearch = "";
-    private String pendingOperator = "";
+    private int historyCursor = -1;
+    private String historyDraft = "";
     private EditorMode mode = EditorMode.NORMAL;
     private String statusMessage = "";
     private int cursorRow;
@@ -33,11 +44,14 @@ public final class Editor {
     private boolean helpVisible;
 
     public Editor() {
-        this(new KeyBindings());
+        this(null, ClipboardRegisters.inMemory(), null);
     }
 
-    public Editor(KeyBindings keyBindings) {
-        this.keyBindings = Objects.requireNonNull(keyBindings, "keyBindings");
+    public Editor(JimConfig config, ClipboardRegisters clipboard, CommandHistory history) {
+        this.config = config;
+        this.commandTimeoutMillis = config == null ? 200 : config.getCommandTimeoutMillis();
+        this.clipboard = Objects.requireNonNull(clipboard, "clipboard");
+        this.history = history;
     }
 
     public TextBuffer getBuffer() {
@@ -64,6 +78,10 @@ public final class Editor {
         return statusMessage;
     }
 
+    public void setStatusMessage(String message) {
+        statusMessage = Objects.requireNonNull(message, "message");
+    }
+
     public String getFileName() {
         return filePath == null ? "No Name" : filePath.getFileName().toString();
     }
@@ -81,7 +99,17 @@ public final class Editor {
     }
 
     public boolean isJavaFile() {
-        return filePath != null && filePath.getFileName().toString().endsWith(".java");
+        return filePath != null && "java".equals(JimConfig.extensionOf(filePath));
+    }
+
+    public Character getPendingAction() {
+        return actionTargetParser.getAction();
+    }
+
+    public Properties getFiletypeSettings() {
+        Properties copy = new Properties();
+        copy.putAll(filetypeSettings);
+        return copy;
     }
 
     public void openFile(Path path) throws IOException {
@@ -95,12 +123,16 @@ public final class Editor {
         }
 
         String text = exists ? FileIO.readUtf8(normalizedPath) : "";
+        Properties settings = config == null
+                ? new Properties()
+                : config.getFiletypeSettings(normalizedPath);
         buffer.setText(text);
         filePath = normalizedPath;
+        filetypeSettings = settings;
         savedText = buffer.getText();
         undoHistory.clear();
         redoHistory.clear();
-        pendingOperator = "";
+        actionTargetParser.discard();
         cursorRow = 0;
         cursorColumn = 0;
         statusMessage = exists
@@ -110,6 +142,7 @@ public final class Editor {
 
     public void handleKey(KeyStroke key) {
         Objects.requireNonNull(key, "key");
+        expirePendingAction(System.nanoTime());
         if (key.getKeyType() == KeyType.EOF) {
             shouldQuit = true;
             return;
@@ -127,75 +160,56 @@ public final class Editor {
         }
     }
 
-    private void handleNormalKey(KeyStroke key) {
-        if (key.isCtrlDown() && key.getCharacter() != null
-                && Character.toLowerCase(key.getCharacter()) == 'r') {
-            redo();
-            return;
-        }
+    public void expirePendingAction(long nowNanos) {
+        Optional<ActionTargetParser.Command> completed = actionTargetParser.expire(nowNanos);
+        completed.ifPresent(this::executeActionTarget);
+    }
 
+    private void handleNormalKey(KeyStroke key) {
         Character character = key.getCharacter();
-        if (pendingOperator.equals("d")) {
-            applyDeleteOperator(key);
-            return;
-        }
-        if (pendingOperator.equals("g")) {
-            pendingOperator = "";
-            if (character != null && character == 'g') {
-                cursorRow = 0;
-                cursorColumn = 0;
+        if (actionTargetParser.isPending()) {
+            if (key.getKeyType() == KeyType.Character && character != null
+                    && !key.isCtrlDown() && !key.isAltDown()) {
+                actionTargetParser.accept(character, System.nanoTime())
+                        .ifPresent(this::executeActionTarget);
             } else {
-                statusMessage = "Unknown motion after g";
+                actionTargetParser.discard();
             }
             return;
         }
 
         if (key.getKeyType() == KeyType.Character && character != null) {
-            KeyBindings.Action action = keyBindings.actionFor(character);
-            if (action != null) {
-                applyNormalAction(action);
+            if (key.isCtrlDown() || key.isAltDown()) {
+                // TODO: Ctrl+r remains intentionally unbound.
+                return;
+            }
+            switch (character) {
+                case 'i' -> enterMode(EditorMode.INSERT);
+                case ':' -> {
+                    command.setLength(0);
+                    command.append(':');
+                    resetHistoryNavigation();
+                    enterMode(EditorMode.COMMAND);
+                }
+                case 'u' -> undo();
+                case 'r' -> redo();
+                case 'd', 'c', 'p' -> actionTargetParser.begin(
+                        character, System.nanoTime(), commandTimeoutMillis);
+                // TODO: h/j/k/l, word motion, and other deferred normal-mode bindings belong here.
+                default -> {
+                }
             }
             return;
         }
 
         switch (key.getKeyType()) {
+            // TODO: Normal-mode Enter behavior is reserved for a future release.
             case ArrowLeft -> moveHorizontal(-1, false);
             case ArrowRight -> moveHorizontal(1, false);
             case ArrowUp -> moveVertical(-1);
             case ArrowDown -> moveVertical(1);
             default -> {
             }
-        }
-    }
-
-    private void applyNormalAction(KeyBindings.Action action) {
-        switch (action) {
-            case LEFT -> moveHorizontal(-1, false);
-            case DOWN -> moveVertical(1);
-            case UP -> moveVertical(-1);
-            case RIGHT -> moveHorizontal(1, false);
-            case INSERT -> enterMode(EditorMode.INSERT);
-            case COMMAND -> {
-                command.setLength(0);
-                command.append(':');
-                enterMode(EditorMode.COMMAND);
-            }
-            case UNDO -> undo();
-            case REDO -> redo();
-            case DELETE_CHARACTER -> deleteCharacter();
-            case LINE_START -> cursorColumn = 0;
-            case LINE_END -> cursorColumn = Math.max(0, buffer.getLineLength(cursorRow) - 1);
-            case NEXT_WORD -> moveWord(1, false);
-            case PREVIOUS_WORD -> moveWord(-1, false);
-            case END_WORD -> moveWord(1, true);
-            case DELETE_OPERATOR -> pendingOperator = "d";
-            case G_PREFIX -> pendingOperator = "g";
-            case LAST_LINE -> {
-                cursorRow = buffer.getLineCount() - 1;
-                cursorColumn = 0;
-            }
-            case NEXT_MATCH -> repeatSearch(true);
-            case PREVIOUS_MATCH -> repeatSearch(false);
         }
     }
 
@@ -237,6 +251,14 @@ public final class Editor {
     }
 
     private void handleCommandKey(KeyStroke key) {
+        if (key.getKeyType() == KeyType.ArrowUp) {
+            navigateHistory(-1);
+            return;
+        }
+        if (key.getKeyType() == KeyType.ArrowDown) {
+            navigateHistory(1);
+            return;
+        }
         switch (key.getKeyType()) {
             case Escape -> {
                 command.setLength(0);
@@ -263,17 +285,54 @@ public final class Editor {
         }
     }
 
+    private void resetHistoryNavigation() {
+        historyCursor = -1;
+        historyDraft = "";
+    }
+
+    private void navigateHistory(int direction) {
+        if (history == null || history.entries().isEmpty()) {
+            return;
+        }
+        var entries = history.entries();
+        if (historyCursor < 0) {
+            if (direction > 0) {
+                return;
+            }
+            historyDraft = command.substring(1);
+            historyCursor = entries.size();
+        }
+        historyCursor = Math.max(0, Math.min(entries.size(), historyCursor + direction));
+        String value = historyCursor == entries.size()
+                ? historyDraft
+                : entries.get(historyCursor);
+        command.setLength(1);
+        command.append(value);
+    }
+
     private void executeCommand() {
-        String enteredCommand = command.substring(1).trim();
+        String rawCommand = command.substring(1);
+        String enteredCommand = rawCommand.trim();
         command.setLength(0);
         enterMode(EditorMode.NORMAL);
+        resetHistoryNavigation();
+        IOException historyError = null;
+        if (history != null) {
+            try {
+                history.append(rawCommand);
+            } catch (IOException e) {
+                historyError = e;
+            }
+        }
 
         if (enteredCommand.startsWith("s/")) {
             substitute(false, enteredCommand.substring(1));
+            reportHistoryError(historyError);
             return;
         }
         if (enteredCommand.startsWith("%s/")) {
             substitute(true, enteredCommand.substring(2));
+            reportHistoryError(historyError);
             return;
         }
 
@@ -293,6 +352,13 @@ public final class Editor {
             case "help" -> showHelp(argument);
             case "search" -> search(argument);
             default -> statusMessage = "Unknown command: :" + enteredCommand;
+        }
+        reportHistoryError(historyError);
+    }
+
+    private void reportHistoryError(IOException error) {
+        if (error != null) {
+            statusMessage = "History write failed: " + error.getMessage();
         }
     }
 
@@ -453,67 +519,89 @@ public final class Editor {
         }
     }
 
-    private void deleteCharacter() {
-        if (cursorColumn < buffer.getLineLength(cursorRow)) {
-            recordUndo();
-            buffer.deleteBefore(cursorRow, cursorColumn + 1);
-            clampCursor(false);
-        }
-    }
-
-    private void applyDeleteOperator(KeyStroke key) {
-        pendingOperator = "";
-        Character character = key.getCharacter();
-        if (character == null) {
-            statusMessage = "Unknown delete motion";
-            return;
-        }
-        if (character == 'd') {
-            deleteLine();
-            return;
-        }
-
-        int start = buffer.offsetAt(cursorRow, cursorColumn);
-        int end;
-        switch (character) {
-            case 'w' -> end = nextWordOffset(start);
-            case 'e' -> end = endWordOffset(start) + 1;
-            case '$' -> end = cursorRow + 1 < buffer.getLineCount()
-                    ? buffer.offsetAt(cursorRow + 1, 0)
-                    : buffer.offsetAt(cursorRow, buffer.getLineLength(cursorRow));
-            case '0' -> {
-                start = buffer.offsetAt(cursorRow, 0);
-                end = buffer.offsetAt(cursorRow, cursorColumn);
+    private void executeActionTarget(ActionTargetParser.Command command) {
+        String target = command.target();
+        int targetRow = cursorRow;
+        if (!target.equals("l") && !target.equals("b")) {
+            try {
+                targetRow = Integer.parseInt(target) - 1;
+            } catch (NumberFormatException e) {
+                return;
             }
-            default -> {
-                statusMessage = "Unknown delete motion: d" + character;
+            if (targetRow < 0 || targetRow >= buffer.getLineCount()) {
+                statusMessage = "Line target out of range: " + target;
                 return;
             }
         }
-        if (end > start) {
-            recordUndo();
-            buffer.deleteRangeByOffset(start, end);
-            TextBuffer.Position position = buffer.positionAt(start);
-            cursorRow = position.row();
-            cursorColumn = position.column();
-            clampCursor(false);
+
+        String value;
+        int start;
+        int end;
+        if (target.equals("b")) {
+            start = 0;
+            end = buffer.offsetAt(cursorRow, cursorColumn);
+            value = buffer.getLogicalText().substring(start, end);
+        } else {
+            start = buffer.offsetAt(targetRow, 0);
+            int lineEnd = start + buffer.getLineLength(targetRow);
+            end = lineEnd;
+            value = buffer.getLine(targetRow);
+        }
+
+        switch (command.action()) {
+            case 'c' -> writeClipboard(value);
+            case 'd' -> {
+                writeClipboard(value);
+                if (target.equals("b")) {
+                    deleteRange(start, end);
+                } else {
+                    deleteTargetLine(targetRow, start, end);
+                }
+            }
+            case 'p' -> pasteAt(target, targetRow);
+            default -> throw new IllegalStateException("Unknown action: " + command.action());
         }
     }
 
-    private void deleteLine() {
-        int lineLength = buffer.getLineLength(cursorRow);
-        int start;
-        int end;
-        if (cursorRow + 1 < buffer.getLineCount()) {
-            start = buffer.offsetAt(cursorRow, 0);
-            end = buffer.offsetAt(cursorRow + 1, 0);
-        } else if (cursorRow > 0) {
-            start = buffer.offsetAt(cursorRow - 1, buffer.getLineLength(cursorRow - 1));
-            end = buffer.offsetAt(cursorRow, lineLength);
-        } else {
-            start = 0;
-            end = lineLength;
+    private void writeClipboard(String value) {
+        try {
+            if (!clipboard.setLatest(value)) {
+                statusMessage = "Copied internally; system clipboard unavailable";
+            }
+        } catch (IOException e) {
+            statusMessage = "Clipboard save failed: " + e.getMessage();
         }
+    }
+
+    private void pasteAt(String target, int targetRow) {
+        String value = clipboard.get("0");
+        if (value.isEmpty()) {
+            return;
+        }
+        int offset = target.equals("b")
+                ? buffer.offsetAt(cursorRow, cursorColumn)
+                : buffer.offsetAt(targetRow, 0);
+        String fullText = buffer.getLogicalText();
+        recordUndo();
+        buffer.setLogicalText(fullText.substring(0, offset) + value + fullText.substring(offset));
+        TextBuffer.Position position = buffer.positionAt(offset + value.length());
+        cursorRow = position.row();
+        cursorColumn = position.column();
+        clampCursor(false);
+    }
+
+    private void deleteTargetLine(int row, int contentStart, int contentEnd) {
+        int start = contentStart;
+        int end = contentEnd;
+        if (row + 1 < buffer.getLineCount()) {
+            end++;
+        } else if (row > 0) {
+            start = buffer.offsetAt(row - 1, buffer.getLineLength(row - 1));
+        }
+        deleteRange(start, end);
+    }
+
+    private void deleteRange(int start, int end) {
         if (start == end) {
             return;
         }
@@ -523,62 +611,6 @@ public final class Editor {
         cursorRow = position.row();
         cursorColumn = position.column();
         clampCursor(false);
-    }
-
-    private void moveWord(int direction, boolean toEnd) {
-        int offset = buffer.offsetAt(cursorRow, cursorColumn);
-        int target = direction > 0
-                ? (toEnd ? endWordOffset(offset) : nextWordOffset(offset))
-                : previousWordOffset(offset);
-        TextBuffer.Position position = buffer.positionAt(target);
-        cursorRow = position.row();
-        cursorColumn = position.column();
-        clampCursor(false);
-    }
-
-    private int nextWordOffset(int offset) {
-        String value = buffer.getLogicalText();
-        int index = Math.min(offset, value.length());
-        if (index < value.length() && isWordCharacter(value.charAt(index))) {
-            while (index < value.length() && isWordCharacter(value.charAt(index))) {
-                index++;
-            }
-        }
-        while (index < value.length() && !isWordCharacter(value.charAt(index))) {
-            index++;
-        }
-        return index;
-    }
-
-    private int previousWordOffset(int offset) {
-        String value = buffer.getLogicalText();
-        int index = Math.min(offset, value.length());
-        if (index > 0) {
-            index--;
-        }
-        while (index > 0 && !isWordCharacter(value.charAt(index))) {
-            index--;
-        }
-        while (index > 0 && isWordCharacter(value.charAt(index - 1))) {
-            index--;
-        }
-        return index;
-    }
-
-    private int endWordOffset(int offset) {
-        String value = buffer.getLogicalText();
-        int index = Math.min(offset, value.length());
-        while (index < value.length() && !isWordCharacter(value.charAt(index))) {
-            index++;
-        }
-        while (index + 1 < value.length() && isWordCharacter(value.charAt(index + 1))) {
-            index++;
-        }
-        return index;
-    }
-
-    private static boolean isWordCharacter(char character) {
-        return Character.isLetterOrDigit(character) || character == '_';
     }
 
     private void recordUndo() {

@@ -1,7 +1,10 @@
 package com.aospro.jim;
 
 import com.aospro.jim.core.Editor;
-import com.aospro.jim.core.KeyBindings;
+import com.aospro.jim.io.ClipboardRegisters;
+import com.aospro.jim.io.CommandHistory;
+import com.aospro.jim.io.JimConfig;
+import com.aospro.jim.io.SystemClipboard;
 import com.aospro.jim.ui.EditorRenderer;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.screen.TerminalScreen;
@@ -22,8 +25,14 @@ public final class Main {
             return;
         }
 
-        Path configPath = Path.of(System.getProperty("user.home"), ".jimrc");
-        Editor editor = new Editor(KeyBindings.load(configPath));
+        Path legacyConfig = Path.of(System.getProperty("user.home"), ".jimrc");
+        Path dataDirectory = Path.of(System.getProperty("user.home"), ".jim");
+        JimConfig config = JimConfig.load(dataDirectory);
+        ClipboardRegisters clipboard = new ClipboardRegisters(
+                dataDirectory.resolve("clipboard.jim"), new SystemClipboard());
+        CommandHistory history = new CommandHistory(
+                dataDirectory.resolve("history.jim"), config.getHistoryMaxSize());
+        Editor editor = new Editor(config, clipboard, history);
         if (args.length == 1) {
             try {
                 editor.openFile(Path.of(args[0]));
@@ -37,6 +46,10 @@ public final class Main {
                 return;
             }
         }
+        // TODO: Migration tooling for ~/.jimrc is deferred; v0.2.0 only warns and ignores it.
+        if (java.nio.file.Files.exists(legacyConfig)) {
+            editor.setStatusMessage("Warning: ~/.jimrc is ignored in v0.2.0; use ~/.jim/config.jim");
+        }
 
         EditorRenderer renderer = new EditorRenderer();
 
@@ -44,11 +57,19 @@ public final class Main {
             screen.startScreen();
             while (!editor.shouldQuit()) {
                 renderer.draw(screen, editor);
-                KeyStroke key = screen.readInput();
-                if (key == null) {
-                    break;
+                KeyStroke key = screen.pollInput();
+                if (key != null) {
+                    editor.handleKey(key);
                 }
-                editor.handleKey(key);
+                editor.expirePendingAction(System.nanoTime());
+                if (key == null) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Editor event loop interrupted", e);
+                    }
+                }
             }
         }
     }
