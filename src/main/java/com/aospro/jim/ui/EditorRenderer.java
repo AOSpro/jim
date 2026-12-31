@@ -16,11 +16,12 @@ public final class EditorRenderer {
             "JIM - Help",
             "",
             "Modes",
-            "  NORMAL: h/j/k/l or arrows; w/b/e; 0/$; gg/G; i to insert; : command",
+            "  NORMAL: arrows move; i to insert; : command",
             "  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL",
-            "  COMMAND: type a command and press Enter; Esc cancels",
-            "  NORMAL: x deletes a character; dd/dw/de/d$/d0 delete; u undo; Ctrl+r redo",
-            "  NORMAL: :search <text>, then n/N for next/previous match",
+            "  COMMAND: type a command and press Enter; Up/Down history; Esc cancels",
+            "  NORMAL: w/W, l/L, f/F<char>, g<num>, gg/G; / search, n/N repeat",
+            "  NORMAL: d/D, c/C, x/X, p/P + optional 0-9/+ register + target",
+            "  INSERT: Ctrl+Space autocomplete; arrows, Enter confirm, Esc dismiss",
             "",
             "Commands",
             "  :w [path]  Save the current file, or save to path",
@@ -82,6 +83,9 @@ public final class EditorRenderer {
                                 line.substring(0, start), inBlockComment);
                         SyntaxHighlighter.drawJavaLine(graphics, gutterWidth, screenRow,
                                 visibleLine, visibleBlockComment);
+                    } else if (!editor.getFiletypeSettings().isEmpty()) {
+                        SyntaxHighlighter.drawConfiguredLine(graphics, gutterWidth, screenRow,
+                                visibleLine, inBlockComment, editor.getFiletypeSettings());
                     } else {
                         graphics.putString(gutterWidth, screenRow, visibleLine);
                     }
@@ -108,6 +112,9 @@ public final class EditorRenderer {
         String status = editor.getMode().name() + " | " + editor.getFileName()
                 + (editor.isModified() ? " [+]" : "") + " | "
                 + (editor.getCursorRow() + 1) + ":" + (editor.getCursorColumn() + 1);
+        if (editor.getPendingAction() != null) {
+            status += " | PENDING: " + editor.getPendingAction();
+        }
         if (!editor.getStatusMessage().isEmpty()) {
             status += " | " + editor.getStatusMessage();
         }
