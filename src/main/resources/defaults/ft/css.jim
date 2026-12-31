@@ -1,0 +1,3 @@
+keywords=important inherit initial unset auto none block inline flex grid relative absolute fixed sticky static transparent currentColor
+comment_line=/*
+string_delimiters="'\""

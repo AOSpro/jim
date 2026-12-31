@@ -1,0 +1,3 @@
+keywords=html head title meta link body header nav main section article aside footer div span p a img form input button label textarea select option table thead tbody tr th td ul ol li script style
+comment_line=<!--
+string_delimiters="'\""

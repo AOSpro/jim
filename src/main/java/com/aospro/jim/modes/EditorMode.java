@@ -1,4 +1,4 @@
-package com.aospro.jim.core;
+package com.aospro.jim.modes;
 
 public enum EditorMode {
     NORMAL,

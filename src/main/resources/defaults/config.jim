@@ -1,0 +1,2 @@
+command_timeout_ms=200
+history_max_size=1000

@@ -19,23 +19,23 @@
 
 ## Overview
 
-**JIM** (*Java Improved*) is a modal terminal text editor written from scratch in Java. It provides a simple Vim-like editing workflow in the terminal, with line numbering, cursor movement, file loading and saving, and a built-in help screen.
+**JIM** (*Java Improved*) is a modal terminal text editor written from scratch in Java. Version 0.4.0 adds configurable defaults and filetype settings, persistent command history and clipboard registers, workspace commands, and split panes with directional navigation and resizing.
 
 JIM uses [Lanterna](https://github.com/mabe02/lanterna) for terminal rendering and raw keyboard input, with no GUI framework required.
 
 ## Features
 
 - Modal editing with **Normal**, **Insert**, and **Command** modes
-- Vim-style cursor movement with `h`, `j`, `k`, `l` and arrow keys
+- Arrow-key cursor movement in Normal and Insert modes
 - UTF-8 file loading and saving
 - Preservation of CRLF, LF, and CR line endings
 - Line-number gutter and horizontal/vertical viewport scrolling
 - Unsaved-change protection and forced quit support
 - Gap-buffer text storage, undo, and redo
-- Word motions, line motions, and delete operators
+- Action + Target delete, copy, and paste commands
 - Search, repeat search, and line/buffer substitution
 - Java syntax highlighting for `.java` files
-- Configurable Normal-mode key bindings
+- Unified configuration, filetype settings, command history, and persistent clipboard registers
 - Built-in help screen
 - Self-contained executable JAR
 - JUnit 5 coverage for the text buffer and editor state
@@ -126,15 +126,15 @@ JIM starts in **Normal** mode.
 
 | Mode | Key / Command | Action |
 | --- | --- | --- |
-| Normal | `h`, `j`, `k`, `l` | Move left, down, up, or right |
 | Normal | Arrow keys | Move the cursor |
-| Normal | `w`, `b`, `e` | Move to next, previous, or end of word |
-| Normal | `0`, `$`, `gg`, `G` | Move to line start/end or first/last line |
 | Normal | `i` | Enter Insert mode |
-| Normal | `x` | Delete the character under the cursor |
-| Normal | `dd`, `dw`, `de`, `d$`, `d0` | Delete a line, word, to word end, line end, or line start |
-| Normal | `u`, `Ctrl+r` | Undo, redo |
-| Normal | `n`, `N` | Repeat the last search forward, backward |
+| Normal | `d`, `c`, `p` then target | Delete, copy, or paste to/from a target |
+| Normal | Target `l` | Current line |
+| Normal | Target `b` | Content before the cursor |
+| Normal | Target digits, e.g. `120` | The numbered line (1-based) |
+| Normal | `u`, `r` | Undo, redo |
+| Normal | `Ctrl` + arrow | Focus the adjacent pane in that direction |
+| Normal | `Shift` + arrow | Resize the active pane toward that direction |
 | Normal | `:` | Enter Command mode |
 | Insert | Character keys | Insert text |
 | Insert | `Enter` | Insert a new line |
@@ -152,24 +152,47 @@ JIM starts in **Normal** mode.
 | `:w <path>` | Save to a specific path |
 | `:wq` | Save and quit |
 | `:wq <path>` | Save to a specific path and quit |
-| `:q` | Quit if the buffer has no unsaved changes |
-| `:q!` | Quit without saving |
+| `:q` | Close the active pane if clean, or quit from the final pane |
+| `:q!` | Close the active pane without saving, or quit from the final pane |
+| `:pwd` | Show the working directory |
+| `:cd [path]` | Change working directory (defaults to the home directory) |
+| `:mkdir <directory>` | Create a directory and any missing parents |
+| `:ls [path]` | List directory entries; press a key to dismiss the listing |
+| `:rm <file>` | Remove a file; directories are not removed |
+| `:vs [path]` | Open a vertical split; optional path opens in a new pane |
+| `:hs [path]` | Open a horizontal split; optional path opens in a new pane |
 | `:help` | Display the built-in help page |
 | `:search <text>` | Search forward for text |
 | `:s/old/new/[g]` | Replace on the current line (`g` replaces every match) |
 | `:%s/old/new/[g]` | Replace across the buffer |
 
+Use `Ctrl+W` in Normal mode to cycle between split panes, or `Ctrl` + an arrow to focus the adjacent pane in that direction. `Shift` + an arrow resizes the active pane toward its adjacent pane. A split without a path shares the current buffer; a split with a path opens that file in its own buffer. `:q` closes the active pane when multiple panes are open, and quits the editor from the final pane. `:q!` closes the active pane without saving, or quits from the final pane.
+
 Press any key to close the help page. Command mode is not active when the help page is shown.
 
-### Custom key bindings
+Normal mode supports directional `w`/`W`, `l`/`L`, `f`/`F<char>`, and `g<num>`/`gg`/`G` navigation. Actions use `[c/C/x/X/d/D/p/P][0-9/+?][w/W/l/f/F<char>/g<num>]` syntax: lowercase acts forward/after and uppercase acts backward/before. `/` starts interactive search and `n`/`N` repeats it; Ctrl+Space opens Insert-mode autocomplete.
 
-Override Normal-mode keys in `~/.jimrc` with `Override Normal-mode keys in `~/.jimrc` with `normal.<key>=<action>` entries. Actions include `left`, `right`, `up`, `down`, `insert`, `command`, `undo`, `redo`, `delete-character`, `line-start`, `line-end`, `next-word`, `previous-word`, `end-word`, `delete-operator`, `g-prefix`, `last-line`, `next-match`, and `previous-match`.
+### Configuration and persisted data
 
-For example, to use `k` to enter Insert mode:
+JIM creates `~/.jim/` and its configuration directories automatically. Built-in defaults are installed under `defaults/`; user configuration and filetype settings override them.
 
-```properties
-normal.k=insert
+```text
+~/.jim/
+├── defaults/
+│   ├── config.jim   # Built-in settings
+│   └── ft/          # Built-in filetype settings: c, cpp, java, html, js, css
+├── config.jim       # User overrides (for example command_timeout_ms=200)
+├── clipboard.jim    # Numbered registers 0-9; never stores register +
+├── history.jim      # Command-mode history, up to 1000 entries by default
+└── ft/
+    └── java.jim     # User filetype overrides
 ```
+
+Built-in global settings load first, followed by `config.jim`. For each filetype, built-in `defaults/ft/<extension>.jim` settings load first, then user `ft/<extension>.jim` settings. The history limit can be changed with `history_max_size` in `config.jim`. Any extension may have a user filetype file; lookup uses the lowercased final extension (so `archive.tar.gz` uses `gz`). Files without an extension do not load filetype settings.
+
+Register `0` contains the latest copy/cut, and `1`-`9` contain older entries. Copy/cut also uses the system clipboard when `xclip`, `xsel`, or `pbcopy` is available. If no supported clipboard utility is available, the internal registers continue to work and JIM reports the system clipboard fallback in the status bar; OSC 52 is not assumed.
+
+The old `~/.jimrc` is no longer read. If present, JIM displays a status-bar warning directing you to `~/.jim/config.jim`.
 
 ## Project Structure
 
@@ -178,9 +201,16 @@ src/
 ├── main/
 │   ├── java/com/aospro/jim/
 │   │   ├── Main.java          # Entry point and CLI argument handling
+│   │   ├── actions/           # Text-edit, clipboard, and undo/redo actions
 │   │   ├── buffer/            # Gap-buffer text storage
-│   │   ├── core/              # Editor state and mode handling
-│   │   ├── io/                # UTF-8 file operations
+│   │   ├── behaviors/         # Cursor, file, search, motion, and clipboard operations
+│   │   ├── core/              # Editor state, actions, and targets
+│   │   ├── io/                # Files, config, history, and clipboard registers
+│   │   ├── modes/             # Editor mode-specific behavior
+│   │   │   ├── normal/        # Normal mode
+│   │   │   ├── insert/        # Insert mode
+│   │   │   └── command/       # Command mode
+│   │   ├── states/            # Undo, cursor, and command editor states
 │   │   └── ui/                # Lanterna rendering
 │   └── resources/
 └── test/
@@ -191,8 +221,9 @@ src/
 
 ## Architecture
 
-- `Main` initializes Lanterna and runs the editor event loop.
-- `Editor` owns the editor modes, cursor position, command parsing, and modification state.
+- `Main` initializes Lanterna, configuration, and persistence, then runs the editor event loop.
+- `Editor` owns editor modes, cursor position, action/target execution, and modification state.
+- `JimConfig`, `CommandHistory`, and `ClipboardRegisters` keep configuration and persisted data outside the editor core.
 - `TextBuffer` stores text in a gap buffer and tracks revisions.
 - `FileIO` handles UTF-8 reading and writing.
 - `EditorRenderer` manages the terminal view, status bar, help page, and cursor visibility.
@@ -218,17 +249,18 @@ Tagged commits create a GitHub release containing:
 - `jim.jar` - the cross-platform executable JAR
 - `JIM-*-x86_64.AppImage` - Linux AppImage
 - `jim_*.deb` - Debian/Ubuntu package
+- `jim-*.rpm` - RPM-based Linux package
 - `jim-*.exe` - Windows installer
 - `JIM-*.dmg` - macOS disk image
 
 To publish a release, create and push a semantic version tag:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
-Prerelease tags such as `v0.2.0-beta.1` are also accepted. The native installers use the numeric portion of the tag as their package version.
+Prerelease tags such as `v0.4.0-beta.1` are also accepted. The native installers use the numeric portion of the tag as their package version.
 
 Every release also includes `SHA256SUMS`, which lists SHA-256 hashes for verifying downloaded binaries.
 
@@ -244,14 +276,10 @@ Contributions are welcome. Before submitting a change:
 
 ## Roadmap
 
-The v0.1.0 roadmap is complete:
+Remaining enhancement ideas:
 
-- [x] Gap-buffer text storage
-- [x] Multi-level undo and redo (up to 1,000 edits)
-- [x] Additional Vim motions and delete operators
-- [x] Search and replace
-- [x] Java syntax highlighting
-- [x] Configurable Normal-mode key bindings
+- [ ] Additional Vim-compatible motions
+- [ ] Filtering sensitive command history
 
 ## License
 

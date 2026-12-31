@@ -2,6 +2,10 @@ package com.aospro.jim.core;
 
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.input.KeyType;
+import com.aospro.jim.io.ClipboardRegisters;
+import com.aospro.jim.io.JimConfig;
+import com.aospro.jim.modes.EditorMode;
+import com.aospro.jim.states.PaneState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -42,13 +46,13 @@ class EditorTest {
         press(editor, KeyType.Enter);
         press(editor, 'c');
         press(editor, KeyType.Escape);
-        press(editor, 'j');
-        press(editor, 'l');
+        press(editor, KeyType.ArrowDown);
+        press(editor, KeyType.ArrowRight);
 
         assertEquals(1, editor.getCursorRow());
         assertEquals(0, editor.getCursorColumn());
-        press(editor, 'k');
-        press(editor, 'h');
+        press(editor, KeyType.ArrowUp);
+        press(editor, KeyType.ArrowLeft);
         assertEquals(0, editor.getCursorRow());
         assertEquals(0, editor.getCursorColumn());
     }
@@ -157,50 +161,105 @@ class EditorTest {
         assertFalse(editor.isModified());
 
         editor.handleKey(new KeyStroke('r', true, false));
+        assertEquals("", editor.getBuffer().getText());
+        press(editor, 'r');
         assertEquals("x", editor.getBuffer().getText());
         assertTrue(editor.isModified());
     }
 
     @Test
-    void supportsWordMotionsAndDeleteOperator() {
+    void wordMotionKeysAndEnterAreUnboundInNormalMode() {
         Editor editor = new Editor();
         press(editor, 'i');
         for (char character : "one two".toCharArray()) {
             press(editor, character);
         }
         press(editor, KeyType.Escape);
-        press(editor, 'g');
-        press(editor, 'g');
-        press(editor, 'd');
+        press(editor, KeyType.Enter);
         press(editor, 'w');
-
-        assertEquals("two", editor.getBuffer().getText());
-        press(editor, 'u');
-        assertEquals("one two", editor.getBuffer().getText());
-
-        press(editor, 'w');
-        assertEquals(0, editor.getCursorRow());
-        assertEquals(4, editor.getCursorColumn());
-        press(editor, 'e');
-        assertEquals(6, editor.getCursorColumn());
         press(editor, 'b');
+        press(editor, 'e');
+        press(editor, 'h');
+        press(editor, 'j');
+        press(editor, 'k');
+        press(editor, 'l');
+        assertEquals("one two", editor.getBuffer().getText());
+        assertEquals(0, editor.getCursorRow());
         assertEquals(4, editor.getCursorColumn());
     }
 
     @Test
-    void deletesWholeLinesAndSupportsLastLineMotion() {
+    void deletesWholeLinesWithActionAndLineTarget() {
         Editor editor = new Editor();
         editor.getBuffer().setText("first\nsecond");
         press(editor, 'd');
-        press(editor, 'd');
+        press(editor, 'l');
 
         assertEquals("second", editor.getBuffer().getText());
 
         press(editor, 'u');
-        press(editor, 'G');
-        press(editor, '$');
+        press(editor, KeyType.ArrowDown);
+        press(editor, KeyType.ArrowRight);
         assertEquals(1, editor.getCursorRow());
-        assertEquals(5, editor.getCursorColumn());
+        assertEquals(1, editor.getCursorColumn());
+    }
+
+    @Test
+    void copiesDeletesAndPastesUsingComposableTargets() {
+        ClipboardRegisters clipboard = ClipboardRegisters.inMemory();
+        Editor editor = new Editor(null, clipboard, null);
+        editor.getBuffer().setText("abc");
+        press(editor, KeyType.ArrowRight);
+
+        press(editor, 'c');
+        assertEquals('c', editor.getPendingAction());
+        press(editor, 'b');
+        assertEquals("a", clipboard.get("0"));
+
+        press(editor, 'd');
+        press(editor, 'b');
+        assertEquals("bc", editor.getBuffer().getText());
+        press(editor, 'p');
+        press(editor, 'l');
+        assertEquals("bc\na", editor.getBuffer().getText());
+    }
+
+    @Test
+    void pendingActionExpiresWithoutChangingTextOrShowingAnError() {
+        Editor editor = new Editor();
+        editor.getBuffer().setText("unchanged");
+        press(editor, 'd');
+
+        assertEquals('d', editor.getPendingAction());
+        editor.expirePendingAction(System.nanoTime() + 250_000_000L);
+
+        assertEquals("unchanged", editor.getBuffer().getText());
+        assertEquals(null, editor.getPendingAction());
+        assertEquals("", editor.getStatusMessage());
+    }
+
+    @Test
+    void numericLineTargetExecutesWhenItsTimeoutCompletes() {
+        Editor editor = new Editor();
+        editor.getBuffer().setText("first\nsecond");
+        press(editor, 'd');
+        press(editor, '2');
+
+        assertEquals("first\nsecond", editor.getBuffer().getText());
+        press(editor, KeyType.Enter);
+        assertEquals("first", editor.getBuffer().getText());
+    }
+
+    @Test
+    void openingFileLoadsMatchingFiletypeSettings(@TempDir Path directory) throws IOException {
+        JimConfig config = JimConfig.load(directory);
+        Files.writeString(directory.resolve("ft/java.jim"), "indent=4\n");
+        Editor editor = new Editor(config, ClipboardRegisters.inMemory(), null);
+
+        editor.openFile(directory.resolve("Example.JAVA"));
+
+        assertTrue(editor.isJavaFile());
+        assertEquals("4", editor.getFiletypeSettings().getProperty("indent"));
     }
 
     @Test
@@ -218,16 +277,82 @@ class EditorTest {
     }
 
     @Test
-    void loadsConfigurableNormalModeBindings(@TempDir Path directory) throws IOException {
-        Path config = directory.resolve(".jimrc");
-        Files.writeString(config, "normal.z=insert\n");
-        Editor editor = new Editor(KeyBindings.load(config));
+    void workspaceCommandsManageWorkingDirectoryAndFiles(@TempDir Path directory)
+            throws IOException {
+        Editor editor = new Editor();
+        typeCommand(editor, "cd " + directory);
+        assertEquals(directory.toAbsolutePath().normalize(), editor.getWorkingDirectory());
+        typeCommand(editor, "pwd");
+        assertEquals(directory.toAbsolutePath().normalize().toString(),
+                editor.getStatusMessage());
 
-        press(editor, 'z');
-        press(editor, 'x');
+        typeCommand(editor, "mkdir nested");
+        assertTrue(Files.isDirectory(directory.resolve("nested")));
+
+        Files.writeString(directory.resolve("note.txt"), "note");
+        typeCommand(editor, "ls");
+        assertTrue(editor.isOutputVisible());
+        assertTrue(editor.getOutputLines().contains("note.txt"));
+
         press(editor, KeyType.Escape);
+        typeCommand(editor, "rm note.txt");
+        assertFalse(Files.exists(directory.resolve("note.txt")));
+        typeCommand(editor, "rm nested");
+        assertTrue(Files.isDirectory(directory.resolve("nested")));
+        assertTrue(editor.getStatusMessage().startsWith("Refusing to remove directory:"));
+    }
 
-        assertEquals("x", editor.getBuffer().getText());
+    @Test
+    void splitCommandsOpenAndDuplicatePanesAndCtrlWChangesFocus(@TempDir Path directory)
+            throws IOException {
+        Path file = directory.resolve("other.txt");
+        Files.writeString(file, "other");
+        Editor editor = new Editor();
+        editor.getBuffer().setText("current");
+
+        typeCommand(editor, "vs " + file);
+        assertEquals(2, editor.getPaneCount());
+        assertEquals("other.txt", editor.getFileName());
+        assertEquals(PaneState.Orientation.VERTICAL, editor.getSplitOrientation());
+
+        editor.handleKey(new KeyStroke('w', true, false));
+        assertEquals("No Name", editor.getFileName());
+        assertEquals("current", editor.getBuffer().getText());
+
+        typeCommand(editor, "hs");
+        assertEquals(3, editor.getPaneCount());
+        assertEquals("current", editor.getBuffer().getText());
+        assertEquals(PaneState.Orientation.HORIZONTAL, editor.getSplitOrientation());
+        press(editor, 'i');
+        press(editor, '!');
+        press(editor, KeyType.Escape);
+        editor.handleKey(new KeyStroke('w', true, false));
+        assertEquals("!current", editor.getBuffer().getText());
+        typeCommand(editor, "q!");
+        assertEquals(2, editor.getPaneCount());
+    }
+
+    @Test
+    void directionalPaneKeysFocusAndResizeAdjacentPane() {
+        Editor editor = new Editor();
+        typeCommand(editor, "vs");
+
+        assertEquals(0.5, editor.getPaneSize(0));
+        assertEquals(0.5, editor.getPaneSize(1));
+        assertFalse(editor.isActivePane());
+
+        editor.handleKey(new KeyStroke(KeyType.ArrowLeft, true, false));
+        assertTrue(editor.isActivePane());
+
+        editor.handleKey(new KeyStroke(KeyType.ArrowRight, false, false, true));
+        assertEquals(0.55, editor.getPaneSize(0), 0.0001);
+        assertEquals(0.45, editor.getPaneSize(1), 0.0001);
+        assertEquals(1.0, editor.getPaneSize(0) + editor.getPaneSize(1), 0.0001);
+
+        editor.handleKey(new KeyStroke(KeyType.ArrowLeft, true, false));
+        assertEquals(0.55, editor.getPaneSize(0), 0.0001);
+        editor.handleKey(new KeyStroke(KeyType.ArrowLeft, false, false, true));
+        assertEquals(0.55, editor.getPaneSize(0), 0.0001);
     }
 
     private static void typeCommand(Editor editor, String command) {

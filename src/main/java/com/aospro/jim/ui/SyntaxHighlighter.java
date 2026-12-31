@@ -3,6 +3,9 @@ package com.aospro.jim.ui;
 import com.googlecode.lanterna.TextColor;
 import com.googlecode.lanterna.graphics.TextGraphics;
 
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Properties;
 import java.util.Set;
 
 final class SyntaxHighlighter {
@@ -16,6 +19,69 @@ final class SyntaxHighlighter {
             "while", "var", "record", "sealed", "permits", "yield", "true", "false", "null");
 
     private SyntaxHighlighter() {
+    }
+
+    static boolean drawConfiguredLine(TextGraphics graphics, int x, int y, String line,
+                                      boolean inBlockComment, Properties settings) {
+        Set<String> keywords = parseList(settings.getProperty("keywords", ""));
+        String commentLine = settings.getProperty("comment_line", "");
+        String delimiters = settings.getProperty("string_delimiters", "\"");
+        int index = 0;
+        int plainStart = 0;
+        while (index < line.length()) {
+            if (!commentLine.isEmpty() && line.startsWith(commentLine, index)) {
+                draw(graphics, x, y, line, plainStart, index, TextColor.ANSI.WHITE);
+                draw(graphics, x, y, line, index, line.length(), TextColor.ANSI.GREEN);
+                return false;
+            }
+            if (!delimiters.isEmpty() && delimiters.indexOf(line.charAt(index)) >= 0) {
+                char quote = line.charAt(index);
+                int end = quotedEnd(line, index, quote);
+                draw(graphics, x, y, line, plainStart, index, TextColor.ANSI.WHITE);
+                draw(graphics, x, y, line, index, end, TextColor.ANSI.YELLOW);
+                index = end;
+                plainStart = end;
+                continue;
+            }
+            if (Character.isJavaIdentifierStart(line.charAt(index))) {
+                int end = index + 1;
+                while (end < line.length()
+                        && Character.isJavaIdentifierPart(line.charAt(end))) {
+                    end++;
+                }
+                String word = line.substring(index, end);
+                if (keywords.contains(word.toLowerCase(Locale.ROOT))) {
+                    draw(graphics, x, y, line, plainStart, index, TextColor.ANSI.WHITE);
+                    draw(graphics, x, y, line, index, end, TextColor.ANSI.CYAN);
+                    plainStart = end;
+                }
+                index = end;
+                continue;
+            }
+            if (Character.isDigit(line.charAt(index))) {
+                int end = index + 1;
+                while (end < line.length()
+                        && (Character.isLetterOrDigit(line.charAt(end))
+                        || line.charAt(end) == '_')) {
+                    end++;
+                }
+                draw(graphics, x, y, line, plainStart, index, TextColor.ANSI.WHITE);
+                draw(graphics, x, y, line, index, end, TextColor.ANSI.MAGENTA);
+                plainStart = end;
+                index = end;
+                continue;
+            }
+            index++;
+        }
+        draw(graphics, x, y, line, plainStart, line.length(), TextColor.ANSI.WHITE);
+        return inBlockComment;
+    }
+
+    private static Set<String> parseList(String value) {
+        return Arrays.stream(value.split("[,\\s]+"))
+                .filter(part -> !part.isEmpty())
+                .map(part -> part.toLowerCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     static boolean drawJavaLine(TextGraphics graphics, int x, int y, String line,

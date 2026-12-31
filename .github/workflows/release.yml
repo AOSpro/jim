@@ -1,5 +1,4 @@
 name: Multi-Platform Release
-
 on:
   push:
     tags:
@@ -14,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      package-version: ${{ steps.version.outputs.package-version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Validate semantic version tag
@@ -21,8 +21,9 @@ jobs:
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?)$ ]]; then
+          if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
             echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "package-version=${BASH_REMATCH[1]%%-*}" >> "$GITHUB_OUTPUT"
             if [[ "$TAG" == *-* ]]; then
               echo "prerelease=true" >> "$GITHUB_OUTPUT"
             else
@@ -72,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH += ";C:\Program Files (x86)\WiX Toolset v3.11\bin;C:\Program Files (x86)\WiX Toolset v3.14\bin"
-          $VER = "${{ needs.validate-tag.outputs.version }}"
+          $VER = "${{ needs.validate-tag.outputs.package-version }}"
           jpackage `
             --type exe `
             --input target `
@@ -80,6 +81,7 @@ jobs:
             --main-class com.aospro.jim.Main `
             --name jim `
             --app-version $VER `
+            --icon src/main/resources/icon.ico `
             --win-console `
             --win-dir-chooser `
             --win-per-user-install `
@@ -89,7 +91,7 @@ jobs:
           name: jim-windows
           path: target/dist/*.exe
 
-  # 3. Linux AppImage & .deb Package
+  # 3. Linux AppImage, .deb, and .rpm Packages
   build-linux:
     needs: validate-tag
     runs-on: ubuntu-latest
@@ -104,12 +106,12 @@ jobs:
       - name: Install Packaging Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot binutils libfuse2 wget
+          sudo apt-get install -y fakeroot binutils libfuse2 wget rpm
       - name: Build JAR
         run: mvn clean package
-      - name: Build Linux .deb and AppImage
+      - name: Build Linux packages and AppImage
         run: |
-          VER="${{ needs.validate-tag.outputs.version }}"
+          PACKAGE_VER="${{ needs.validate-tag.outputs.package-version }}"
 
           # Build .deb package
           jpackage \
@@ -118,7 +120,22 @@ jobs:
             --main-jar jim.jar \
             --main-class com.aospro.jim.Main \
             --name jim \
-            --app-version "$VER" \
+            --app-version "$PACKAGE_VER" \
+            --icon src/main/resources/icon.png \
+            --linux-shortcut \
+            --dest target/dist
+
+          # Build .rpm package (RPM versions use the numeric base release)
+          jpackage \
+            --type rpm \
+            --input target \
+            --main-jar jim.jar \
+            --main-class com.aospro.jim.Main \
+            --name jim \
+            --app-version "$PACKAGE_VER" \
+            --icon src/main/resources/icon.png \
+            --linux-shortcut \
+            --linux-rpm-license-type MIT \
             --dest target/dist
 
           # Build self-contained app-image directory for AppImage
@@ -128,6 +145,7 @@ jobs:
             --main-jar jim.jar \
             --main-class com.aospro.jim.Main \
             --name jim \
+            --icon src/main/resources/icon.png \
             --dest target/appdir
 
           # Prepare AppDir structure
@@ -152,12 +170,7 @@ jobs:
           Categories=Utility;TextEditor;
           EOF
 
-          # Use repo logo.svg if present, else fallback 1x1 PNG
-          if [ -f logo.svg ]; then
-            cp logo.svg AppDir/jim.svg
-          else
-            echo "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" | base64 -d > AppDir/jim.png
-          fi
+          cp src/main/resources/icon.png AppDir/jim.png
 
           # Download appimagetool and package JIM-x86_64.AppImage
           curl -fL \
@@ -170,6 +183,7 @@ jobs:
           name: jim-linux
           path: |
             target/dist/*.deb
+            target/dist/*.rpm
             target/dist/*.AppImage
 
   # 4. macOS Disk Image (.dmg)
@@ -177,7 +191,7 @@ jobs:
     needs: validate-tag
     runs-on: macos-latest
     timeout-minutes: 30
-    continue-on-error: true
+    continue-on-error: true # because 0.x.x releases are not signed and notarized, so jpackage will fail on macOS 13+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -189,7 +203,19 @@ jobs:
         run: mvn clean package
       - name: Build macOS DMG
         run: |
-          VER="${{ needs.validate-tag.outputs.version }}"
+          VER="${{ needs.validate-tag.outputs.package-version }}"
+          mkdir -p jim.iconset
+          sips -z 16 16 src/main/resources/icon.png --out jim.iconset/icon_16x16.png
+          sips -z 32 32 src/main/resources/icon.png --out jim.iconset/icon_16x16@2x.png
+          sips -z 32 32 src/main/resources/icon.png --out jim.iconset/icon_32x32.png
+          sips -z 64 64 src/main/resources/icon.png --out jim.iconset/icon_32x32@2x.png
+          sips -z 128 128 src/main/resources/icon.png --out jim.iconset/icon_128x128.png
+          sips -z 256 256 src/main/resources/icon.png --out jim.iconset/icon_128x128@2x.png
+          sips -z 256 256 src/main/resources/icon.png --out jim.iconset/icon_256x256.png
+          sips -z 512 512 src/main/resources/icon.png --out jim.iconset/icon_256x256@2x.png
+          sips -z 512 512 src/main/resources/icon.png --out jim.iconset/icon_512x512.png
+          sips -z 1024 1024 src/main/resources/icon.png --out jim.iconset/icon_512x512@2x.png
+          iconutil -c icns jim.iconset -o jim.icns
           jpackage \
             --type dmg \
             --input target \
@@ -197,6 +223,7 @@ jobs:
             --main-class com.aospro.jim.Main \
             --name JIM \
             --app-version "$VER" \
+            --icon jim.icns \
             --dest target/dist
       - uses: actions/upload-artifact@v4
         with:
