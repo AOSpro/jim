@@ -24,6 +24,7 @@ public final class JimConfig {
         Files.createDirectories(builtinDirectory.resolve("ft"));
         Files.createDirectories(directory.resolve("ft"));
         installBundledDefault("/defaults/config.jim", builtinDirectory.resolve("config.jim"));
+        installBundledDefault("/defaults/help.jim", builtinDirectory.resolve("help.jim"));
         for (String filetype : BUILTIN_FILETYPES) {
             installBundledDefault(
                     "/defaults/ft/" + filetype + ".jim",
@@ -38,6 +39,10 @@ public final class JimConfig {
         validatePositiveInteger(merged, "command_timeout_ms", 200);
         validatePositiveInteger(merged, "history_max_size", 1000);
         return new JimConfig(directory, merged);
+    }
+
+    public Path getDirectory() {
+        return directory;
     }
 
     public int getCommandTimeoutMillis() {

@@ -61,8 +61,7 @@ public final class ActionTargetParser {
             if (!legacyLineDigits.isEmpty()) {
                 register = legacyLineDigits.toString();
             }
-            if (value == 'w' || value == 'W' || value == 'l'
-                    || value == 'b' || value == 'B') {
+            if (value == 'w' || value == 'l') {
                 return complete(String.valueOf(value));
             }
             if (value == 'f' || value == 'F') {

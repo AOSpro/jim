@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -58,6 +59,69 @@ class EditorTest {
     }
 
     @Test
+    void lowercaseAndUppercaseInsertUseCursorRelativePosition() {
+        Editor editor = new Editor();
+        editor.getBuffer().setLogicalText("abc");
+        editor.setCursor(0, 1);
+
+        press(editor, 'I');
+        press(editor, 'X');
+        press(editor, KeyType.Escape);
+        assertEquals("aXbc", editor.getBuffer().getLogicalText());
+
+        editor.setCursor(0, 1);
+        press(editor, 'i');
+        press(editor, 'Y');
+        press(editor, KeyType.Escape);
+        assertEquals("aXYbc", editor.getBuffer().getLogicalText());
+    }
+
+    @Test
+    void wordAndLineNavigationUseCasingDirections() {
+        Editor editor = new Editor();
+        editor.getBuffer().setLogicalText("one two\nthree\nfour");
+        editor.setCursor(0, 4);
+
+        press(editor, 'w');
+        assertEquals(6, editor.getCursorColumn());
+
+        press(editor, 'l');
+        assertEquals(1, editor.getCursorRow());
+    }
+
+    @Test
+    void gotoActionsUseTopAndBottomDirections() {
+        Editor editor = new Editor();
+        editor.getBuffer().setLogicalText("one\ntwo\nthree");
+        editor.setCursor(2, 1);
+
+        press(editor, 'G');
+        press(editor, '1');
+        press(editor, KeyType.Enter);
+        assertEquals(0, editor.getCursorRow());
+
+        press(editor, 'g');
+        press(editor, '1');
+        press(editor, KeyType.Enter);
+        assertEquals(2, editor.getCursorRow());
+    }
+
+    @Test
+    void visualReplaceReplacesTheCurrentCharacter() {
+        Editor editor = new Editor();
+        editor.getBuffer().setLogicalText("abc");
+        editor.setCursor(0, 1);
+
+        press(editor, 'v');
+        press(editor, 'r');
+        press(editor, 'X');
+
+        assertEquals("aXc", editor.getBuffer().getLogicalText());
+        assertEquals(EditorMode.NORMAL, editor.getMode());
+        assertEquals(1, editor.getCursorColumn());
+    }
+
+    @Test
     void opensAndSavesUtf8FileWithItsLineEndings(@TempDir Path directory) throws IOException {
         Path file = directory.resolve("notes.txt");
         String originalText = "café\r\nsecond line\r\n";
@@ -70,7 +134,7 @@ class EditorTest {
         assertEquals(originalText, editor.getBuffer().getText());
         assertFalse(editor.isModified());
 
-        press(editor, 'i');
+        press(editor, 'I');
         press(editor, '!');
         press(editor, KeyType.Escape);
         assertTrue(editor.isModified());
@@ -122,7 +186,7 @@ class EditorTest {
         Files.writeString(file, "text", StandardCharsets.UTF_8);
         Editor editor = new Editor();
         editor.openFile(file);
-        press(editor, 'i');
+        press(editor, 'I');
         press(editor, '!');
         press(editor, KeyType.Escape);
 
@@ -139,6 +203,7 @@ class EditorTest {
 
         assertTrue(editor.isHelpVisible());
         assertEquals(EditorMode.NORMAL, editor.getMode());
+        assertTrue(editor.getHelpLines().contains("JIM - Help"));
 
         press(editor, 'i');
         assertFalse(editor.isHelpVisible());
@@ -185,7 +250,7 @@ class EditorTest {
         press(editor, 'l');
         assertEquals("one two", editor.getBuffer().getText());
         assertEquals(0, editor.getCursorRow());
-        assertEquals(4, editor.getCursorColumn());
+        assertEquals(6, editor.getCursorColumn());
     }
 
     @Test
@@ -213,15 +278,15 @@ class EditorTest {
 
         press(editor, 'c');
         assertEquals('c', editor.getPendingAction());
-        press(editor, 'b');
-        assertEquals("a", clipboard.get("0"));
+        press(editor, 'w');
+        assertEquals("abc", clipboard.get("0"));
 
         press(editor, 'd');
-        press(editor, 'b');
-        assertEquals("bc", editor.getBuffer().getText());
+        press(editor, 'w');
+        assertEquals("", editor.getBuffer().getText());
         press(editor, 'p');
         press(editor, 'l');
-        assertEquals("bc\na", editor.getBuffer().getText());
+        assertEquals("abc", editor.getBuffer().getText());
     }
 
     @Test
@@ -303,6 +368,49 @@ class EditorTest {
     }
 
     @Test
+    void filesInsideDefaultsDirectoryOpenInSafeMode(@TempDir Path directory) throws IOException {
+        Path defaults = Files.createDirectories(directory.resolve("defaults"));
+        Path helpFile = defaults.resolve("help.jim");
+        Files.writeString(helpFile, "JIM - Help");
+        Editor editor = new Editor();
+
+        editor.openFile(helpFile);
+
+        assertTrue(editor.isSafeMode());
+        press(editor, 'i');
+        assertEquals(EditorMode.SAFE, editor.getMode());
+        assertEquals("Safe mode: editing is disabled", editor.getStatusMessage());
+        press(editor, KeyType.Delete);
+        assertEquals("JIM - Help", editor.getBuffer().getText());
+
+        typeCommand(editor, "w");
+        assertEquals("Safe mode: saving is disabled", editor.getStatusMessage());
+        assertFalse(editor.isModified());
+    }
+
+    @Test
+    void registerCommandShowsAllOrOneNumberedRegister() {
+        ClipboardRegisters clipboard = ClipboardRegisters.inMemory();
+        clipboard.set("0", "latest");
+        clipboard.set("7", "seventh");
+        Editor editor = new Editor(null, clipboard, null);
+
+        typeCommand(editor, "register");
+        assertTrue(editor.isOutputVisible());
+        assertEquals("0: latest", editor.getOutputLines().get(0));
+        assertEquals("7: seventh", editor.getOutputLines().get(7));
+
+        press(editor, KeyType.Escape);
+        typeCommand(editor, "register 7");
+        assertTrue(editor.isOutputVisible());
+        assertEquals(List.of("7: seventh"), editor.getOutputLines());
+
+        press(editor, KeyType.Escape);
+        typeCommand(editor, "register x");
+        assertEquals("Usage: :register [0-9]", editor.getStatusMessage());
+    }
+
+    @Test
     void splitCommandsOpenAndDuplicatePanesAndCtrlWChangesFocus(@TempDir Path directory)
             throws IOException {
         Path file = directory.resolve("other.txt");
@@ -323,7 +431,7 @@ class EditorTest {
         assertEquals(3, editor.getPaneCount());
         assertEquals("current", editor.getBuffer().getText());
         assertEquals(PaneState.Orientation.HORIZONTAL, editor.getSplitOrientation());
-        press(editor, 'i');
+        press(editor, 'I');
         press(editor, '!');
         press(editor, KeyType.Escape);
         editor.handleKey(new KeyStroke('w', true, false));

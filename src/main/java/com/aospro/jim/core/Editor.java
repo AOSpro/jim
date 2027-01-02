@@ -20,10 +20,20 @@ import com.aospro.jim.modes.EditorMode;
 import com.aospro.jim.modes.normal.NormalModeHandler;
 import com.aospro.jim.modes.insert.InsertModeHandler;
 import com.aospro.jim.modes.command.CommandModeHandler;
+import com.aospro.jim.modes.visual.VisualModeHandler;
+import com.aospro.jim.modes.safe.SafeModeHandler;
+import com.aospro.jim.targets.LineTarget;
+import com.aospro.jim.targets.TargetRegistry;
+import com.aospro.jim.targets.TextRange;
+import com.aospro.jim.targets.CharSearchTarget;
+import com.aospro.jim.targets.WordTarget;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.input.KeyType;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -47,6 +57,16 @@ public final class Editor {
     private final NormalModeHandler normalModeHandler = new NormalModeHandler();
     private final InsertModeHandler insertModeHandler = new InsertModeHandler();
     private final CommandModeHandler commandModeHandler = new CommandModeHandler();
+    private final VisualModeHandler visualModeHandler = new VisualModeHandler();
+    private final SafeModeHandler safeModeHandler = new SafeModeHandler();
+    private final TargetRegistry targetRegistry = new TargetRegistry();
+    private int visualStartRow;
+    private int visualStartColumn;
+    private int visualEndRow;
+    private int visualEndColumn;
+    private boolean visualTargetPending;
+    private boolean visualBefore;
+    private Character visualFindDirection;
     private Properties filetypeSettings = new Properties();
     private Path filePath;
     private String savedText = "";
@@ -61,6 +81,7 @@ public final class Editor {
     private int cursorColumn;
     private boolean shouldQuit;
     private boolean helpVisible;
+    private List<String> helpLines = List.of();
     private boolean outputVisible;
     private List<String> outputLines = List.of();
 
@@ -135,9 +156,26 @@ public final class Editor {
         return activePane().helpVisible;
     }
 
+    public List<String> getHelpLines() {
+        return activePane().helpLines;
+    }
+
     public boolean isJavaFile() {
         Editor active = activePane();
         return active.filePath != null && "java".equals(JimConfig.extensionOf(active.filePath));
+    }
+
+    public boolean isSafeMode() {
+        Editor active = activePane();
+        if (active.filePath == null) {
+            return false;
+        }
+        for (Path segment : active.filePath) {
+            if ("defaults".equals(segment.toString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Character getPendingAction() {
@@ -216,7 +254,7 @@ public final class Editor {
         settings.putAll(filetypeSettings);
         return new PaneView(
                 this, buffer, mode, cursorRow, cursorColumn, filePath, savedText,
-                statusMessage, actionTargetParser.getAction(), helpVisible,
+                statusMessage, actionTargetParser.getAction(), helpVisible, helpLines,
                 commandState.getText(), commandState.getCursor(), settings,
                 outputVisible, outputLines);
     }
@@ -232,6 +270,7 @@ public final class Editor {
             String statusMessage,
             Character pendingAction,
             boolean helpVisible,
+            List<String> helpLines,
             String commandLine,
             int commandCursor,
             Properties filetypeSettings,
@@ -247,6 +286,18 @@ public final class Editor {
 
         public boolean isJavaFile() {
             return filePath != null && "java".equals(JimConfig.extensionOf(filePath));
+        }
+
+        public boolean isSafeMode() {
+            if (filePath == null) {
+                return false;
+            }
+            for (Path segment : filePath) {
+                if ("defaults".equals(segment.toString())) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -264,6 +315,7 @@ public final class Editor {
         filetypeSettings = result.filetypeSettings();
         savedText = buffer.getText();
         undoRedoState.clear();
+        enterMode(isSafeMode() ? EditorMode.SAFE : EditorMode.NORMAL);
         actionTargetParser.discard();
         cursorRow = 0;
         cursorColumn = 0;
@@ -297,20 +349,178 @@ public final class Editor {
             case NORMAL -> normalModeHandler.handle(this, key);
             case INSERT -> insertModeHandler.handle(this, key);
             case COMMAND -> commandModeHandler.handle(this, key);
+            case VISUAL -> visualModeHandler.handle(this, key);
+            case SAFE -> safeModeHandler.handle(this, key);
         }
     }
 
     public void enterMode(EditorMode newMode) {
+        boolean blockedInsert = isSafeMode() && newMode == EditorMode.INSERT;
+        if (blockedInsert) {
+            newMode = EditorMode.NORMAL;
+        }
         mode = newMode;
         statusMessage = "";
         switch (newMode) {
             case NORMAL -> normalModeHandler.setup(this);
             case INSERT -> insertModeHandler.setup(this);
             case COMMAND -> commandModeHandler.setup(this);
+            case VISUAL -> visualModeHandler.setup(this);
+            case SAFE -> safeModeHandler.setup(this);
         }
         if (newMode == EditorMode.COMMAND) {
             commandState.moveCursor(0);
         }
+        if (blockedInsert) {
+            statusMessage = "Safe mode: editing is disabled";
+        }
+    }
+
+    public void beginVisualSelection(boolean before) {
+        visualStartRow = cursorRow;
+        visualStartColumn = cursorColumn;
+        visualEndRow = cursorRow;
+        visualEndColumn = cursorColumn;
+        visualBefore = before;
+        visualTargetPending = true;
+        visualFindDirection = null;
+        enterMode(EditorMode.VISUAL);
+    }
+
+    public boolean isVisualTargetPending() {
+        return activePane().visualTargetPending;
+    }
+
+    public void acceptVisualTarget(char targetKey) {
+        if (visualFindDirection != null) {
+            boolean forward = visualFindDirection == 'f';
+            TextRange range = new CharSearchTarget(targetKey, forward)
+                    .resolve(buffer, cursorRow, cursorColumn);
+            visualFindDirection = null;
+            visualTargetPending = false;
+            TextBuffer.Position start = buffer.positionAt(range.startOffset());
+            TextBuffer.Position end = buffer.positionAt(range.endOffset());
+            visualStartRow = start.row();
+            visualStartColumn = start.column();
+            visualEndRow = end.row();
+            visualEndColumn = end.column();
+            return;
+        }
+        if (targetKey == 'f' || targetKey == 'F') {
+            visualFindDirection = targetKey;
+            return;
+        }
+        visualTargetPending = false;
+        TextRange range;
+        if (targetKey == 'l') {
+            range = new LineTarget().resolve(buffer, cursorRow, cursorColumn);
+            if (visualBefore) {
+                range = new TextRange(buffer.offsetAt(cursorRow, 0),
+                        buffer.offsetAt(cursorRow, cursorColumn));
+            } else {
+                range = new TextRange(buffer.offsetAt(cursorRow, cursorColumn),
+                        range.endOffset());
+            }
+        } else if (targetKey == 'w') {
+            range = new WordTarget().resolve(buffer, cursorRow, cursorColumn);
+        } else {
+            visualTargetPending = false;
+            cancelVisualSelection();
+            return;
+        }
+        TextBuffer.Position start = buffer.positionAt(range.startOffset());
+        TextBuffer.Position end = buffer.positionAt(range.endOffset());
+        visualStartRow = start.row();
+        visualStartColumn = start.column();
+        visualEndRow = end.row();
+        visualEndColumn = end.column();
+    }
+
+    public TextRange getVisualSelectionRange() {
+        int start = buffer.offsetAt(visualStartRow, visualStartColumn);
+        int end = buffer.offsetAt(visualEndRow, visualEndColumn);
+        return new TextRange(Math.min(start, end), Math.max(start, end));
+    }
+
+    public void cancelVisualSelection() {
+        visualTargetPending = false;
+        visualFindDirection = null;
+        enterMode(EditorMode.NORMAL);
+    }
+
+    public void replaceVisualSelection(char replacement) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            cancelVisualSelection();
+            return;
+        }
+        TextRange range = getVisualSelectionRange();
+        if (range.isEmpty()) {
+            cancelVisualSelection();
+            return;
+        }
+        recordUndo();
+        String text = buffer.getLogicalText();
+        String selected = text.substring(range.startOffset(), range.endOffset());
+        StringBuilder replacementText = new StringBuilder(selected.length());
+        for (int index = 0; index < selected.length(); index++) {
+            char character = selected.charAt(index);
+            replacementText.append(character == '\n' || character == '\r'
+                    ? character
+                    : replacement);
+        }
+        buffer.setLogicalText(text.substring(0, range.startOffset())
+                + replacementText + text.substring(range.endOffset()));
+        clampCursor(false);
+        cancelVisualSelection();
+    }
+
+    public void replaceCurrentCharacter(char replacement) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            cancelVisualSelection();
+            return;
+        }
+        if (cursorColumn < buffer.getLineLength(cursorRow)) {
+            recordUndo();
+            int offset = buffer.offsetAt(cursorRow, cursorColumn);
+            String text = buffer.getLogicalText();
+            buffer.setLogicalText(text.substring(0, offset)
+                    + replacement
+                    + text.substring(offset + 1));
+        }
+        cancelVisualSelection();
+    }
+
+    public void deleteVisualSelection() {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            cancelVisualSelection();
+            return;
+        }
+        TextRange range = getVisualSelectionRange();
+        if (!range.isEmpty()) {
+            recordUndo();
+            buffer.deleteRangeByOffset(range.startOffset(), range.endOffset());
+        }
+        clampCursor(false);
+        cancelVisualSelection();
+    }
+
+    public void copyVisualSelection() {
+        TextRange range = getVisualSelectionRange();
+        if (!range.isEmpty()) {
+            String value = buffer.getLogicalText()
+                    .substring(range.startOffset(), range.endOffset());
+            try {
+                clipboard.setLatest(value);
+                clipboard.setSystemClipboard(value);
+                statusMessage = "Copied selection";
+            } catch (IOException e) {
+                statusMessage = "Clipboard save failed: " + e.getMessage();
+            }
+        }
+        cancelVisualSelection();
     }
 
     public void setCursor(int row, int column) {
@@ -405,6 +615,10 @@ public final class Editor {
     }
 
     public void insertNewline() {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         recordUndo();
         TextEditingActions.Result result =
                 TextEditingActions.insertNewline(buffer, cursorRow, cursorColumn);
@@ -413,6 +627,10 @@ public final class Editor {
     }
 
     public void deleteAtCursor() {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         if (cursorColumn < buffer.getLineLength(cursorRow)) {
             recordUndo();
             TextEditingActions.Result result =
@@ -423,11 +641,59 @@ public final class Editor {
     }
 
     public void insertCharacter(char character) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         recordUndo();
         TextEditingActions.Result result =
                 TextEditingActions.insertCharacter(buffer, cursorRow, cursorColumn, character);
         cursorRow = result.row();
         cursorColumn = result.column();
+    }
+
+    public void insertText(String text) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
+        if (text.isEmpty()) {
+            return;
+        }
+        recordUndo();
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            if (character == '\n') {
+                TextEditingActions.Result result =
+                        TextEditingActions.insertNewline(buffer, cursorRow, cursorColumn);
+                cursorRow = result.row();
+                cursorColumn = result.column();
+            } else {
+                TextEditingActions.Result result =
+                        TextEditingActions.insertCharacter(buffer, cursorRow, cursorColumn, character);
+                cursorRow = result.row();
+                cursorColumn = result.column();
+            }
+        }
+        clampCursor(false);
+    }
+
+    public void pasteSystemClipboard() {
+        insertText(clipboard.get("+"));
+    }
+
+    public void pasteSystemClipboardToCommand() {
+        appendCommandText(clipboard.get("+"));
+    }
+
+    public void pasteClipboardRegisterToCommand(String register) {
+        appendCommandText(clipboard.get(register));
+    }
+
+    public void appendCommandText(String text) {
+        for (int index = 0; index < text.length(); index++) {
+            appendCommand(text.charAt(index));
+        }
     }
 
     public void expirePendingAction(long nowNanos) {
@@ -456,6 +722,9 @@ public final class Editor {
                 newPane.cursorRow = cursorRow;
                 newPane.cursorColumn = cursorColumn;
                 newPane.statusMessage = "Split current buffer";
+                newPane.enterMode(isSafeMode()
+                        ? com.aospro.jim.modes.EditorMode.SAFE
+                        : com.aospro.jim.modes.EditorMode.NORMAL);
             } else {
                 newPane.openFile(requestedPath);
             }
@@ -501,6 +770,11 @@ public final class Editor {
             reportHistoryError(historyError);
             return;
         }
+        if (enteredCommand.startsWith("replace ")) {
+            replace(enteredCommand.substring("replace ".length()));
+            reportHistoryError(historyError);
+            return;
+        }
 
         int argumentStart = enteredCommand.indexOf(' ');
         String name = argumentStart < 0
@@ -517,6 +791,7 @@ public final class Editor {
             case "wq" -> save(argument, true);
             case "help" -> showHelp(argument);
             case "search" -> search(argument);
+            case "register" -> showRegisters(argument);
             case "pwd" -> {
                 if (argument.isEmpty()) {
                     statusMessage = paneState.workingDirectory().toString();
@@ -556,10 +831,35 @@ public final class Editor {
 
     private void showHelp(String argument) {
         if (argument.isEmpty()) {
+            helpLines = loadHelpLines();
             helpVisible = true;
         } else {
             statusMessage = "Usage: :help";
         }
+    }
+
+    private List<String> loadHelpLines() {
+        try (InputStream resource = Editor.class.getResourceAsStream("/defaults/help.jim")) {
+            if (resource != null) {
+                return new java.util.ArrayList<>(
+                        new String(resource.readAllBytes(), StandardCharsets.UTF_8)
+                                .lines().toList());
+            }
+        } catch (IOException e) {
+            statusMessage = "Could not load help: " + e.getMessage();
+        }
+
+        Path installedHelp = config == null
+                ? null
+                : config.getDirectory().resolve("defaults/help.jim");
+        if (installedHelp != null && Files.exists(installedHelp)) {
+            try {
+                return Files.readAllLines(installedHelp, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                statusMessage = "Could not load help: " + e.getMessage();
+            }
+        }
+        return List.of("JIM - Help", "Press any key to return");
     }
 
     private void search(String query) {
@@ -571,6 +871,23 @@ public final class Editor {
                 statusMessage = "Pattern not found: " + query;
             }
         }
+    }
+
+    private void showRegisters(String argument) {
+        java.util.List<String> registers = new java.util.ArrayList<>();
+        if (argument.isEmpty()) {
+            for (int index = 0; index <= 9; index++) {
+                registers.add(index + ": " + clipboard.get(String.valueOf(index)));
+            }
+        } else if (argument.length() == 1 && argument.charAt(0) >= '0'
+                && argument.charAt(0) <= '9') {
+            registers.add(argument + ": " + clipboard.get(argument));
+        } else {
+            statusMessage = "Usage: :register [0-9]";
+            return;
+        }
+        outputLines = List.copyOf(registers);
+        outputVisible = true;
     }
 
     public void repeatSearch(boolean forward) {
@@ -607,7 +924,32 @@ public final class Editor {
         return true;
     }
 
+    private void replace(String argument) {
+        String[] parts = parseReplacementArgument(argument);
+        if (parts.length < 2) {
+            statusMessage = "Usage: :replace \"old\" \"new\" [all]";
+            return;
+        }
+        boolean wholeBuffer = parts.length > 2 && parts[2].equals("all");
+        substitute(wholeBuffer, "/" + parts[0] + "/" + parts[1] + (wholeBuffer ? "/g" : ""));
+    }
+
+    private String[] parseReplacementArgument(String argument) {
+        java.util.List<String> values = new java.util.ArrayList<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\\"([^\\\"]*)\\\"|\\S+")
+                .matcher(argument);
+        while (matcher.find()) {
+            values.add(matcher.group(1) != null ? matcher.group(1) : matcher.group());
+        }
+        return values.toArray(String[]::new);
+    }
+
     private void substitute(boolean wholeBuffer, String expression) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         SearchBehavior.SubstituteResult result = SearchBehavior.substitute(buffer, cursorRow, wholeBuffer, expression);
         statusMessage = result.statusMessage();
         if (result.changed()) {
@@ -644,6 +986,10 @@ public final class Editor {
     }
 
     private void save(String argument, boolean quitAfterSave) {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: saving is disabled";
+            return;
+        }
         FileBehavior.SaveResult result = FileBehavior.save(
                 filePath, argument, buffer.getText(), quitAfterSave,
                 paneState.workingDirectory());
@@ -672,6 +1018,10 @@ public final class Editor {
     }
 
     public void backspace() {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         if (cursorColumn > 0 || cursorRow > 0) {
             recordUndo();
             TextEditingActions.Result result =
@@ -683,6 +1033,10 @@ public final class Editor {
 
     private void executeActionTarget(ActionTargetParser.Command command) {
         char action = Character.toLowerCase(command.action());
+        if (isSafeMode() && (action == 'd' || action == 'x' || action == 'p')) {
+            statusMessage = "Safe mode: editing is disabled";
+            return;
+        }
         if (action == 'p' || action == 'x' || action == 'd') {
             recordUndo();
         }
@@ -711,6 +1065,20 @@ public final class Editor {
             return;
         }
         restore(restored.get());
+    }
+
+    public void undoAll() {
+        while (undoRedoState.canUndo()) {
+            undo();
+        }
+        statusMessage = "Undid all changes";
+    }
+
+    public void redoAll() {
+        while (undoRedoState.canRedo()) {
+            redo();
+        }
+        statusMessage = "Redid all changes";
     }
 
     public void redo() {
@@ -755,6 +1123,11 @@ public final class Editor {
     }
 
     public void acceptAutocomplete() {
+        if (isSafeMode()) {
+            statusMessage = "Safe mode: editing is disabled";
+            dismissAutocomplete();
+            return;
+        }
         if (autocompleteCandidates.isEmpty()) {
             autocompleteVisible = false;
             return;
@@ -779,6 +1152,7 @@ public final class Editor {
                 allowEndOfLine || mode == EditorMode.INSERT);
         cursorRow = position.row();
         cursorColumn = position.column();
+        updateVisualEndForMovement();
     }
 
     public void moveVertical(int offset) {
@@ -786,12 +1160,21 @@ public final class Editor {
                 buffer, cursorRow, cursorColumn, offset, mode == EditorMode.INSERT);
         cursorRow = position.row();
         cursorColumn = position.column();
+        updateVisualEndForMovement();
     }
 
     public void moveWord(int direction) {
         CursorBehavior.Position position = CursorBehavior.moveWord(buffer, cursorRow, cursorColumn, direction);
         cursorRow = position.row();
         cursorColumn = position.column();
+        updateVisualEndForMovement();
+    }
+
+    private void updateVisualEndForMovement() {
+        if (mode == EditorMode.VISUAL) {
+            visualEndRow = cursorRow;
+            visualEndColumn = cursorColumn;
+        }
     }
 
     public void jumpToCharacter(char sought, boolean forward) {
@@ -810,6 +1193,33 @@ public final class Editor {
         cursorColumn = result.position().column();
         if (!result.statusMessage().isEmpty()) {
             statusMessage = result.statusMessage();
+        }
+    }
+
+    public void finishGoto(String digits, boolean fromBottom) {
+        if (!fromBottom) {
+            finishGoto(digits);
+            return;
+        }
+        if (digits.isEmpty()) {
+            gotoLastLine();
+            return;
+        }
+        try {
+            int distance = Integer.parseInt(digits);
+            int row = distance >= 1
+                    ? buffer.getLineCount() - distance
+                    : -1;
+            if (row >= 0) {
+                cursorRow = row;
+                cursorColumn = 0;
+            } else {
+                statusMessage = "Line target out of range: " + digits;
+                cursorRow = 0;
+                cursorColumn = 0;
+            }
+        } catch (NumberFormatException e) {
+            statusMessage = "Invalid line number";
         }
     }
 

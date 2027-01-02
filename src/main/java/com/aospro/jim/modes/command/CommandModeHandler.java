@@ -8,11 +8,13 @@ import com.googlecode.lanterna.input.KeyType;
 public final class CommandModeHandler implements ModeHandler {
     private int historyCursor = -1;
     private String historyDraft = "";
+    private boolean registerPastePending;
 
     @Override
     public void setup(Editor editor) {
         historyCursor = -1;
         historyDraft = "";
+        registerPastePending = false;
     }
 
     @Override
@@ -33,6 +35,22 @@ public final class CommandModeHandler implements ModeHandler {
             editor.moveCommandCursor(1);
             return;
         }
+        if (key.isCtrlDown() && key.getCharacter() == 'p') {
+            if (registerPastePending) {
+                registerPastePending = false;
+            }
+            editor.pasteSystemClipboardToCommand();
+            registerPastePending = true;
+            return;
+        }
+        if (registerPastePending && key.getKeyType() == KeyType.Character
+                && key.getCharacter() != null
+                && Character.isDigit(key.getCharacter())) {
+            editor.pasteClipboardRegisterToCommand(String.valueOf(key.getCharacter()));
+            registerPastePending = false;
+            return;
+        }
+        registerPastePending = false;
         switch (key.getKeyType()) {
             case Escape -> editor.cancelCommand();
             case Enter -> editor.executeCommand();

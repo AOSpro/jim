@@ -9,12 +9,14 @@ import com.googlecode.lanterna.input.KeyType;
 public final class NormalModeHandler implements ModeHandler {
     private Boolean pendingFindForward;
     private boolean pendingGoto;
+    private boolean gotoFromBottom;
     private final StringBuilder gotoDigits = new StringBuilder();
 
     @Override
     public void setup(Editor editor) {
         pendingFindForward = null;
         pendingGoto = false;
+        gotoFromBottom = false;
         gotoDigits.setLength(0);
     }
 
@@ -53,15 +55,9 @@ public final class NormalModeHandler implements ModeHandler {
             if (key.getKeyType() == KeyType.Character && character != null
                     && character >= '0' && character <= '9') {
                 gotoDigits.append(character);
-            } else if (key.getKeyType() == KeyType.Character
-                    && character != null && character == 'g') {
-                pendingGoto = false;
-                gotoDigits.setLength(0);
-                editor.setCursor(0, 0);
             } else if (key.getKeyType() == KeyType.Enter
-                    || (key.getKeyType() == KeyType.Character && character != null
-                    && !character.equals('g'))) {
-                editor.finishGoto(gotoDigits.toString());
+                    || (key.getKeyType() == KeyType.Character && character != null)) {
+                editor.finishGoto(gotoDigits.toString(), gotoFromBottom);
                 pendingGoto = false;
                 gotoDigits.setLength(0);
             } else if (key.getKeyType() == KeyType.Escape) {
@@ -80,25 +76,36 @@ public final class NormalModeHandler implements ModeHandler {
                 return;
             }
             switch (character) {
-                case 'i' -> editor.enterMode(com.aospro.jim.modes.EditorMode.INSERT);
+                case 'I' -> editor.enterMode(com.aospro.jim.modes.EditorMode.INSERT);
+                case 'i' -> {
+                    editor.moveHorizontal(1, true);
+                    editor.enterMode(com.aospro.jim.modes.EditorMode.INSERT);
+                }
                 case '/', ':' -> editor.startCommand(character);
                 case 'u' -> editor.undo();
+                case 'U' -> editor.undoAll();
                 case 'r' -> editor.redo();
+                case 'R' -> editor.redoAll();
                 case 'n' -> editor.repeatSearch(true);
                 case 'N' -> editor.repeatSearch(false);
                 case 'w' -> editor.moveWord(1);
-                case 'W' -> editor.moveWord(1);
-                case 'b' -> editor.moveWord(-1);
-                case 'B' -> editor.moveWord(-1);
+                case 'W' -> editor.moveWord(-1);
                 case 'l' -> editor.moveVertical(1);
                 case 'L' -> editor.moveVertical(-1);
                 case 'f' -> pendingFindForward = true;
                 case 'F' -> pendingFindForward = false;
                 case 'g' -> {
                     pendingGoto = true;
+                    gotoFromBottom = true;
                     gotoDigits.setLength(0);
                 }
-                case 'G' -> editor.gotoLastLine();
+                case 'G' -> {
+                    pendingGoto = true;
+                    gotoFromBottom = false;
+                    gotoDigits.setLength(0);
+                }
+                case 'v' -> editor.beginVisualSelection(false);
+                case 'V' -> editor.beginVisualSelection(true);
                 case 'd', 'D', 'c', 'C', 'x', 'X', 'p', 'P' -> editor.beginAction(character);
                 default -> {
                 }

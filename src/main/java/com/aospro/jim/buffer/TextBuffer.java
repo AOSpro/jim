@@ -5,6 +5,27 @@ public final class TextBuffer {
     private String lineEnding = "\n";
     private long revision;
 
+    public int length() {
+        return text.length();
+    }
+
+    public int lineCount() {
+        return getLineCount();
+    }
+
+    public int lineStartOffset(int row) {
+        return lineStart(row);
+    }
+
+    public int lineEndOffset(int row) {
+        int start = lineStart(row);
+        int end = start;
+        while (end < text.length() && text.charAt(end) != '\n') {
+            end++;
+        }
+        return end;
+    }
+
     public int getLineCount() {
         int lines = 1;
         for (int index = 0; index < text.length(); index++) {

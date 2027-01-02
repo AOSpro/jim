@@ -31,6 +31,18 @@ public final class InsertModeHandler implements ModeHandler {
             editor.openAutocomplete();
             return;
         }
+        if (key.isCtrlDown() && key.getCharacter() == 'p') {
+            editor.pasteSystemClipboard();
+            return;
+        }
+        if (key.isCtrlDown() && key.getCharacter() == 'u') {
+            editor.undo();
+            return;
+        }
+        if (key.isCtrlDown() && key.getCharacter() == 'r') {
+            editor.redo();
+            return;
+        }
         switch (key.getKeyType()) {
             case Escape -> {
                 editor.enterMode(com.aospro.jim.modes.EditorMode.NORMAL);

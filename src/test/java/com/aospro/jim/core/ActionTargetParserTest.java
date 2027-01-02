@@ -13,7 +13,7 @@ class ActionTargetParserTest {
     @Test
     void acceptsEachActionWithLineAndBeforeTargets() {
         for (char action : new char[]{'d', 'c', 'p'}) {
-            for (char target : new char[]{'l', 'b'}) {
+            for (char target : new char[]{'l', 'w'}) {
                 ActionTargetParser parser = new ActionTargetParser();
                 parser.begin(action, 1_000, 200);
 

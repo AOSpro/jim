@@ -1,0 +1,36 @@
+JIM - Help
+
+Modes
+  NORMAL: arrows move; Ctrl+arrows focus panes; Shift+arrows resize panes
+  NORMAL: i/I insert; v/V visual select; : command; Ctrl+W switches panes
+  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL
+  COMMAND: type a command and press Enter; Up/Down history; Esc cancels
+  NORMAL: w/W word; l/L line; f/F<char> find; g/G<num> goto
+  NORMAL: u/r undo/redo; U/R undo/redo all; / search, n/N repeat
+  NORMAL: d/D, c/C, x/X, p/P + optional 0-9/+ register + target
+  INSERT: Ctrl+Space autocomplete; Ctrl+p paste; Ctrl+u/r undo/redo
+  VISUAL: arrows move; v target; r<char> replace; d delete; c copy; Esc cancels
+  COMMAND: Ctrl+p paste system; Ctrl+p<number> paste register
+
+Commands
+  :pwd       Show working directory
+  :cd [path] Change working directory (defaults to home)
+  :mkdir dir Create directories
+  :ls [path] List directory contents
+  :rm file   Remove a file (directories are refused)
+  :vs [path] Split vertically; optional path opens in the new pane
+  :hs [path] Split horizontally; optional path opens in the new pane
+  :w [path]  Save the current file, or save to path
+  :wq [path] Save and quit
+  :q         Quit when there are no unsaved changes
+  :q!        Quit without saving
+  :search text Search forward
+  :register [0-9] Show clipboard registers
+  :replace "old" "new" [all] Replace text
+  :help      Show this help page
+
+Safe mode
+  Files opened inside a directory named defaults are read-only.
+  Editing and saving are disabled until a different file is opened.
+
+Press any key to return to the editor

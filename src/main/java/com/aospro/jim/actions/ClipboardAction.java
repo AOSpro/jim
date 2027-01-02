@@ -1,8 +1,8 @@
 package com.aospro.jim.actions;
 
 import com.aospro.jim.buffer.TextBuffer;
-import com.aospro.jim.behaviors.MotionBehavior;
 import com.aospro.jim.io.ClipboardRegisters;
+import com.aospro.jim.targets.WordTarget;
 
 import java.io.IOException;
 
@@ -115,11 +115,10 @@ public final class ClipboardAction {
                     value = "\n" + value;
                 }
             }
-        } else if (command.target().equals("w") || command.target().equals("W")) {
-            int column = command.before()
-                    ? MotionBehavior.previousWordStart(buffer, cursorRow, cursorColumn)
-                    : MotionBehavior.nextWordStart(buffer, cursorRow, cursorColumn);
-            offset = buffer.offsetAt(cursorRow, column);
+        } else if (command.target().equals("w")) {
+            com.aospro.jim.targets.TextRange range =
+                    new WordTarget().resolve(buffer, cursorRow, cursorColumn);
+            offset = command.before() ? range.startOffset() : range.endOffset();
         } else {
             offset = buffer.offsetAt(cursorRow, cursorColumn);
         }
@@ -170,16 +169,12 @@ public final class ClipboardAction {
             }
             return new Range(start, end);
         }
-        if (target.equals("w") || target.equals("W")) {
-            int startColumn = command.before()
-                    ? MotionBehavior.previousWordStart(buffer, cursorRow, cursorColumn)
-                    : cursorColumn;
-            int endColumn = command.before()
-                    ? cursorColumn
-                    : MotionBehavior.nextWordEnd(buffer, cursorRow, cursorColumn);
-            int start = buffer.offsetAt(cursorRow, startColumn);
-            int end = buffer.offsetAt(cursorRow, endColumn);
-            return start == end ? null : new Range(start, end);
+        if (target.equals("w")) {
+            com.aospro.jim.targets.TextRange range =
+                    new WordTarget().resolve(buffer, cursorRow, cursorColumn);
+            return range.isEmpty()
+                    ? null
+                    : new Range(range.startOffset(), range.endOffset());
         }
         if (target.startsWith("f") || target.startsWith("F")) {
             boolean forward = target.charAt(0) == 'f';
@@ -206,11 +201,6 @@ public final class ClipboardAction {
             }
             int start = buffer.offsetAt(cursorRow, forward ? cursorColumn : found);
             int end = buffer.offsetAt(cursorRow, forward ? found + 1 : cursorColumn);
-            return new Range(start, end);
-        }
-        if (target.equals("b")) {
-            int start = buffer.offsetAt(cursorRow, 0);
-            int end = buffer.offsetAt(cursorRow, cursorColumn);
             return new Range(start, end);
         }
         return null;

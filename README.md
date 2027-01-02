@@ -25,7 +25,7 @@ JIM uses [Lanterna](https://github.com/mabe02/lanterna) for terminal rendering a
 
 ## Features
 
-- Modal editing with **Normal**, **Insert**, and **Command** modes
+- Modal editing with **Normal**, **Insert**, **Visual**, and **Command** modes
 - Arrow-key cursor movement in Normal and Insert modes
 - UTF-8 file loading and saving
 - Preservation of CRLF, LF, and CR line endings
@@ -121,28 +121,93 @@ JIM starts in **Normal** mode.
 | **Normal** | Navigate and enter commands |
 | **Insert** | Type and edit text |
 | **Command** | Enter a colon-prefixed command |
+| **Visual** | Select a target range and transform it |
 
-### Key bindings
+### Actions
 
-| Mode | Key / Command | Action |
+| Action | Key | Effect |
 | --- | --- | --- |
-| Normal | Arrow keys | Move the cursor |
-| Normal | `i` | Enter Insert mode |
-| Normal | `d`, `c`, `p` then target | Delete, copy, or paste to/from a target |
-| Normal | Target `l` | Current line |
-| Normal | Target `b` | Content before the cursor |
-| Normal | Target digits, e.g. `120` | The numbered line (1-based) |
-| Normal | `u`, `r` | Undo, redo |
-| Normal | `Ctrl` + arrow | Focus the adjacent pane in that direction |
-| Normal | `Shift` + arrow | Resize the active pane toward that direction |
-| Normal | `:` | Enter Command mode |
-| Insert | Character keys | Insert text |
-| Insert | `Enter` | Insert a new line |
-| Insert | `Backspace` | Delete the previous character or join lines |
-| Insert | `Delete` | Delete the character under the cursor |
-| Insert | Arrow keys | Move the cursor |
-| Insert | `Esc` | Return to Normal mode |
-| Command | `Esc` | Cancel the command |
+| Insert | `i` / `I` | `i` inserts after the cursor; `I` inserts before the cursor |
+| Delete | `d` / `D` | Delete an after/bottom target or before/top target |
+| Copy | `c` / `C` | Copy an after/bottom target or before/top target |
+| Cut | `x` / `X` | Cut an after/bottom target or before/top target |
+| Paste | `p` / `P` | Paste after/bottom or before/top |
+| Undo | `u` | Undo the previous change |
+| Redo | `r` | Redo the previously undone change |
+| Visual delete | `d` | Delete the active visual selection |
+| Visual copy | `c` | Copy the active visual selection |
+| Visual replace | `r<char>` | Replace the current character in Visual mode |
+
+### Targets
+
+| Target | Key | Range |
+| --- | --- | --- |
+| Line | `l` | The current line |
+| Word | `w` | The current word |
+| Character search forward | `f<char>` | From the cursor through the next matching character |
+| Character search backward | `F<char>` | From the previous matching character through the cursor |
+
+### Normal mode mappings
+
+| Key / shortcut | Mapping |
+| --- | --- |
+| Arrow keys | Move the cursor |
+| `i` / `I` | Enter Insert mode after/before the cursor |
+| `w` /  `W` | Move  After/Before current word |
+| `l` / `L` | Move After/Before current line |
+| `G` / `g` | Goto action: `G` moves toward the top; `g` moves toward the bottom |
+| `G<num>` / `g<num>` | Goto a numbered line relative to the top/bottom |
+| `f<char>` / `F<char>` | Find a character forward/backward |
+| `u` / `r` | Undo/redo |
+| `U` / `R` | Undo/redo all changes |
+| `n` / `N` | Repeat search forward/backward |
+| `/` | Start interactive search |
+| `:` | Enter Command mode |
+| `v` | Start Visual mode for a target selection |
+| `d`, `c`, `x`, `p` then a target | Execute the action on that target |
+| `Ctrl+W` | Cycle between split panes |
+| `Ctrl` + arrow | Focus the adjacent pane |
+| `Shift` + arrow | Resize the active pane |
+
+### Insert mode mappings
+
+| Key / shortcut | Mapping |
+| --- | --- |
+| Character keys | Insert text at the cursor |
+| `Enter` | Insert a new line |
+| `Backspace` | Delete the previous character or join lines |
+| `Delete` | Delete the character under the cursor |
+| Arrow keys | Move the cursor |
+| `Ctrl+Space` | Open autocomplete |
+| Arrow Up / Down in autocomplete | Move the autocomplete selection |
+| `Ctrl`+p | paste from system clipboard |
+| `ctrl`+`u` or `r` | Undo/redo |
+| `Enter` in autocomplete | Accept the selected completion |
+| `Esc` | Return to Normal mode or dismiss autocomplete |
+
+### Visual mode mappings
+
+| Key | Mapping |
+| --- | --- |
+| Arrow keys | Move the cursor |
+| `v` then a target | Finish the visual selection range |
+| `r<char>` | Replace the current character with `<char>` |
+| `d` | Delete and copy the selected text to the clipboard |
+| `c` | Copy the selected text to the clipboard |
+| `Esc` | Cancel selection and return to Normal mode |
+
+### Command mode mappings
+
+| Key / command | Mapping |
+| --- | --- |
+| Typed characters | Build the command line |
+| Arrow Left / Right | Move the command cursor |
+| Arrow Up / Down | Navigate command history |
+| `Enter` | Execute the command |
+| `Backspace` | Delete the previous character or cancel an empty command |
+|  `ctrl`+`p`  | Paste from system clipboard |
+|  `ctrl`+`p`<number>  | Paste from the  clipboard <number> |
+| `Esc` | Cancel the command and return to Normal mode |
 
 ### Commands
 
@@ -163,14 +228,10 @@ JIM starts in **Normal** mode.
 | `:hs [path]` | Open a horizontal split; optional path opens in a new pane |
 | `:help` | Display the built-in help page |
 | `:search <text>` | Search forward for text |
-| `:s/old/new/[g]` | Replace on the current line (`g` replaces every match) |
-| `:%s/old/new/[g]` | Replace across the buffer |
+| `:register [0-9]` | Show all clipboard registers, or one numbered register |
+| `:replace "old" "new" [all]` | Replace on the current line, [all] means all lines |
 
-Use `Ctrl+W` in Normal mode to cycle between split panes, or `Ctrl` + an arrow to focus the adjacent pane in that direction. `Shift` + an arrow resizes the active pane toward its adjacent pane. A split without a path shares the current buffer; a split with a path opens that file in its own buffer. `:q` closes the active pane when multiple panes are open, and quits the editor from the final pane. `:q!` closes the active pane without saving, or quits from the final pane.
-
-Press any key to close the help page. Command mode is not active when the help page is shown.
-
-Normal mode supports directional `w`/`W`, `l`/`L`, `f`/`F<char>`, and `g<num>`/`gg`/`G` navigation. Actions use `[c/C/x/X/d/D/p/P][0-9/+?][w/W/l/f/F<char>/g<num>]` syntax: lowercase acts forward/after and uppercase acts backward/before. `/` starts interactive search and `n`/`N` repeats it; Ctrl+Space opens Insert-mode autocomplete.
+Files opened from any directory named `defaults` are displayed in **Safe mode**. Safe mode disables Insert mode, text mutations, visual replacements/deletes, paste/delete/cut actions, substitutions, and saves. Navigation and copy commands remain available. Open a file outside `defaults` to restore normal editing.
 
 ### Configuration and persisted data
 
@@ -209,6 +270,8 @@ src/
 │   │   ├── modes/             # Editor mode-specific behavior
 │   │   │   ├── normal/        # Normal mode
 │   │   │   ├── insert/        # Insert mode
+│   │   │   ├── visual/        # Visual mode
+│   │   │   ├── safe/          # Read-only safe mode
 │   │   │   └── command/       # Command mode
 │   │   ├── states/            # Undo, cursor, and command editor states
 │   │   └── ui/                # Lanterna rendering
@@ -276,10 +339,26 @@ Contributions are welcome. Before submitting a change:
 
 ## Roadmap
 
-Remaining enhancement ideas:
+Upcoming architectural upgrades toward **v0.5.0** (see [v5.md](./v5.md) for the full design specification):
 
-- [ ] Additional Vim-compatible motions
-- [ ] Filtering sensitive command history
+### Phase 1: Core Refactoring & Unified Grammar (v0.5.0)
+- [x] **Unified Directional Grammar:** Enforce a strict casing rule across all commands (uppercase = before/top, lowercase = after/bottom, e.g., `I`/`i`, `G`/`g`, `V`/`v`, `D`/`d`).
+- [x] **Decoupled Target System (`targets`):** Extract motion and range resolution into standalone strategies (`LineTarget`, `WordTarget`, `CharSearchTarget`) backed by a central registry.
+- [x] **Interactive Visual Mode (`modes.visual`):** Support target-driven selection (`v`/`V`) with immediate replace (`r`), delete (`d`), and copy (`c`) actions.
+- [x] **Modular Syntax Engine (`syntax`):** Separate tokenization and language rules from the Lanterna UI renderer to support multiple languages cleanly.
+
+### Phase 2: IDE Intelligence & LSP Client (`lsp`)
+- [ ] **Asynchronous LSP Client:** Connect to external language servers over `stdio` via Eclipse LSP4J without blocking the terminal event loop.
+- [ ] **Document Synchronization:** Stream buffer lifecycle events (`didOpen`, `didChange`, `didSave`) to active language servers.
+- [ ] **Code Navigation & Semantic Targets:** Add Go-to-Definition (`gd`) and LSP-backed semantic ranges (such as deleting an enclosing function with `df`).
+- [ ] **Live Diagnostics & Autocomplete:** Highlight error lines in the gutter, display status-bar diagnostics, and render floating completion popups (`Ctrl+Space`).
+
+### Phase 3: Security, Stability
+- [ ] **Sensitive Command Filtering:** Redact or block commands containing tokens, keys, or secrets from being persisted to `history.jim`.
+- [ ] **Startup & Binary Optimization:** Leverage Java 25 AOT caching and evaluate GraalVM native builds for instant startup.
+- [ ] **Comprehensive Test Coverage:** Expand JUnit 5 suites across target ranges, grammar validation, and mocked LSP sessions.
+
+
 
 ## License
 

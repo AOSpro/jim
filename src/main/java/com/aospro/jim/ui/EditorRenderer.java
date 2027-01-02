@@ -4,6 +4,9 @@ import com.aospro.jim.core.Editor;
 import com.aospro.jim.core.Editor.PaneView;
 import com.aospro.jim.modes.EditorMode;
 import com.aospro.jim.states.PaneState;
+import com.aospro.jim.syntax.ConfiguredSyntaxHighlighter;
+import com.aospro.jim.syntax.JavaSyntaxHighlighter;
+import com.aospro.jim.syntax.SyntaxToken;
 import com.googlecode.lanterna.TerminalPosition;
 import com.googlecode.lanterna.TerminalSize;
 import com.googlecode.lanterna.TextColor;
@@ -16,36 +19,6 @@ import java.util.List;
 import java.util.Map;
 
 public final class EditorRenderer {
-    private static final List<String> HELP_LINES = List.of(
-            "JIM - Help",
-            "",
-            "Modes",
-            "  NORMAL: arrows move; Ctrl+arrows focus panes; Shift+arrows resize panes",
-            "  NORMAL: i to insert; : command; Ctrl+W switches panes",
-            "  INSERT: type to edit; Enter inserts a line; Backspace deletes; Esc returns to NORMAL",
-            "  COMMAND: type a command and press Enter; Up/Down history; Esc cancels",
-            "  NORMAL: w/W, l/L, f/F<char>, g<num>, gg/G; / search, n/N repeat",
-            "  NORMAL: d/D, c/C, x/X, p/P + optional 0-9/+ register + target",
-            "  INSERT: Ctrl+Space autocomplete; arrows, Enter confirm, Esc dismiss",
-            "",
-            "Commands",
-            "  :pwd       Show working directory",
-            "  :cd [path] Change working directory (defaults to home)",
-            "  :mkdir dir Create directories",
-            "  :ls [path] List directory contents",
-            "  :rm file   Remove a file (directories are refused)",
-            "  :vs [path] Split vertically; optional path opens in the new pane",
-            "  :hs [path] Split horizontally; optional path opens in the new pane",
-            "  :w [path]  Save the current file, or save to path",
-            "  :wq [path] Save and quit",
-            "  :q         Quit when there are no unsaved changes",
-            "  :q!        Quit without saving",
-            "  :s/old/new/[g]  Replace on the current line",
-            "  :%s/old/new/[g] Replace throughout the buffer",
-            "  :help      Show this help page",
-            "",
-            "Press any key to return to the editor"
-    );
 
     private final Map<Editor, Viewport> viewports = new HashMap<>();
 
@@ -126,7 +99,7 @@ public final class EditorRenderer {
                 Math.max(1, width - gutterWidth));
 
         if (editor.helpVisible()) {
-            drawHelp(graphics, x, y, width, bodyHeight);
+            drawHelp(graphics, editor.helpLines(), x, y, width, bodyHeight);
         } else if (editor.outputVisible()) {
             drawOutput(graphics, editor.outputLines(), x, y, width, bodyHeight);
         } else {
@@ -148,9 +121,10 @@ public final class EditorRenderer {
             int lineNumberWidth,
             int gutterWidth) {
         boolean inBlockComment = false;
+        JavaSyntaxHighlighter javaSyntax = new JavaSyntaxHighlighter();
         if (editor.isJavaFile()) {
             for (int row = 0; row < viewport.firstVisibleRow; row++) {
-                inBlockComment = SyntaxHighlighter.endsInBlockComment(
+                inBlockComment = javaSyntax.endsInBlockComment(
                         editor.buffer().getLine(row), inBlockComment);
             }
         }
@@ -172,20 +146,52 @@ public final class EditorRenderer {
             if (start < end) {
                 String visibleLine = line.substring(start, end);
                 if (editor.isJavaFile()) {
-                    boolean visibleBlockComment = SyntaxHighlighter.endsInBlockComment(
+                    boolean visibleBlockComment = javaSyntax.endsInBlockComment(
                             line.substring(0, start), inBlockComment);
-                    SyntaxHighlighter.drawJavaLine(graphics, x + gutterWidth, y + screenRow,
-                            visibleLine, visibleBlockComment);
+                    drawSyntaxLine(graphics, x + gutterWidth, y + screenRow,
+                            line, start, visibleBlockComment,
+                            javaSyntax);
                 } else if (!editor.filetypeSettings().isEmpty()) {
-                    SyntaxHighlighter.drawConfiguredLine(graphics, x + gutterWidth, y + screenRow,
-                            visibleLine, inBlockComment, editor.filetypeSettings());
+                    drawSyntaxLine(graphics, x + gutterWidth, y + screenRow,
+                            line, start, inBlockComment,
+                            new ConfiguredSyntaxHighlighter(editor.filetypeSettings()));
                 } else {
                     graphics.putString(x + gutterWidth, y + screenRow, visibleLine);
                 }
             }
             if (editor.isJavaFile()) {
-                inBlockComment = SyntaxHighlighter.endsInBlockComment(line, inBlockComment);
+                inBlockComment = javaSyntax.endsInBlockComment(line, inBlockComment);
             }
+        }
+    }
+
+    private void drawSyntaxLine(
+            TextGraphics graphics,
+            int x,
+            int y,
+            String fullLine,
+            int offset,
+            boolean inBlockComment,
+            com.aospro.jim.syntax.SyntaxHighlighter syntax) {
+        java.util.List<SyntaxToken> tokens = syntax.highlightLine(fullLine, inBlockComment);
+        graphics.setForegroundColor(TextColor.ANSI.WHITE);
+        for (SyntaxToken token : tokens) {
+            int tokenStart = Math.max(offset, token.start());
+            int tokenEnd = token.end();
+            if (tokenStart >= tokenEnd || tokenStart >= fullLine.length()) {
+                continue;
+            }
+            tokenEnd = Math.min(tokenEnd, fullLine.length());
+            TextColor color = switch (token.kind()) {
+                case KEYWORD -> TextColor.ANSI.CYAN;
+                case STRING -> TextColor.ANSI.YELLOW;
+                case COMMENT -> TextColor.ANSI.GREEN;
+                case NUMBER -> TextColor.ANSI.MAGENTA;
+                case PLAIN -> TextColor.ANSI.WHITE;
+            };
+            graphics.setForegroundColor(color);
+            graphics.putString(x + tokenStart - offset, y,
+                    fullLine.substring(tokenStart, tokenEnd));
         }
     }
 
@@ -206,6 +212,7 @@ public final class EditorRenderer {
         graphics.fillRectangle(new TerminalPosition(x, y), new TerminalSize(width, 1), ' ');
 
         String status = editor.mode().name() + " | " + editor.fileName()
+                + (editor.isSafeMode() ? " [SAFE]" : "")
                 + (editor.isModified() ? " [+]" : "") + " | "
                 + (editor.cursorRow() + 1) + ":" + (editor.cursorColumn() + 1);
         if (paneCount > 1) {
@@ -225,9 +232,10 @@ public final class EditorRenderer {
         graphics.putString(x, y, fit(status, width));
     }
 
-    private static void drawHelp(TextGraphics graphics, int x, int y, int width, int bodyHeight) {
-        for (int row = 0; row < Math.min(bodyHeight, HELP_LINES.size()); row++) {
-            graphics.putString(x, y + row, fit(HELP_LINES.get(row), width));
+    private static void drawHelp(TextGraphics graphics, List<String> lines,
+            int x, int y, int width, int bodyHeight) {
+        for (int row = 0; row < Math.min(bodyHeight, lines.size()); row++) {
+            graphics.putString(x, y + row, fit(lines.get(row), width));
         }
     }
 
